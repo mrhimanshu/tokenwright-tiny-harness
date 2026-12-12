@@ -1,4 +1,4 @@
-# EP061 DATA: a Duet-style Claude inbox agent: what fewer questions cost (my runs, 12 Dec 2026, 22:15–22:50 UTC)
+# EP061 DATA: a Duet-style Claude inbox agent: what fewer questions cost (my runs, 12 Dec 2026, 22:04–22:13 UTC)
 
 NOT Claude Duet (not available in the UK; its classifier is not public). The idea underneath it, built on the API:
 one agent session per run, 22 emails for a fictional user (Maya Chen, Larkspur Labs) arrive one at a time; tools = archive, label, reply,
