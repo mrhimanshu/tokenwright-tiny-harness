@@ -19,7 +19,7 @@
 | ramble + hint | 80 / 97 | 100 / 100 | 100 / 100 |
 
 - All spoken arms pooled (no hint): Haiku 138/240 = 57.5% strict, Sonnet 112/144 = 78%, Opus 92/96 = 96%. Typed: 119/120 = 99%.
-- Most failures are the NAME, not the logic: of 480 spoken runs (no hint), 138 failed strict, and 118 of those 138 passed every hidden test under another name (lenient 92-100%). 20 runs really behaved differently.
+- Most failures are the NAME, not the logic: of 480 spoken runs (no hint), 138 failed strict, and 118 of those 138 passed every hidden test under another name (lenient 92-100%). 20 runs really behaved differently: 18 from the transcript (slugify "UNTITLED" 8, parse_duration uppercase units 10) and 2 from the ordinary format_bytes off-by-one bug (also seen once typed).
 
 ## What broke
 - **"Luhn" -> "loon"**: both speech models wrote "loon checksum", "loon underscore valid". Haiku and Sonnet named it loon_valid in every spoken arm (35 runs) and Haiku even with the hint; Opus wrote luhn_valid every time (it recognised the algorithm); Sonnet with the hint fixed it 3/3.
