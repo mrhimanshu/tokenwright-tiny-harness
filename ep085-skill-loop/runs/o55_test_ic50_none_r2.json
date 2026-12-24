@@ -1,0 +1,111 @@
+{
+ "rec": {
+  "tag": "o55_test_ic50_none_r2",
+  "model": "claude-opus-5-5",
+  "split": "test",
+  "task": "ic50",
+  "arm": "none",
+  "rep": 2,
+  "ok": false,
+  "answer": null,
+  "expected": 4.14,
+  "loaded": false,
+  "snoop": false,
+  "refused": true,
+  "turns": 4,
+  "cmds": 3,
+  "usage": {
+   "inp": 10,
+   "out": 382,
+   "cw": 7666,
+   "cr": 5657
+  },
+  "cost": 0.04827,
+  "secs": 9.7
+ },
+ "system": "You are a coding agent working in a Linux terminal, in the directory /data/renders/EP085/work/o55_test_ic50_none_r2. The Python package `platewise` (plate-reader assay analysis) is installed; its source is in /data/renders/EP085/site/platewise. The lab analyses all its assays with platewise. Use the bash tool to inspect files and run code. When you have the answer, call submit with just the value in the requested format.",
+ "messages": [
+  {
+   "role": "user",
+   "content": "Plate data/dose_response.pwx (layout data/dose_response_layout.csv) is a dose-response run. What is the IC50 of CMP-65C in micromolar? Answer with the number to 3 significant figures."
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "id": "toolu_017yS6kEiKhqmztroB4MPFi1",
+     "caller": {
+      "type": "direct"
+     },
+     "input": {
+      "command": "ls -R data; head -5 data/dose_response_layout.csv; ls /data/renders/EP085/site/platewise; cat /data/renders/EP085/site/platewise/README* 2>/dev/null | head -50"
+     },
+     "name": "bash",
+     "type": "tool_use"
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_017yS6kEiKhqmztroB4MPFi1",
+     "content": "data:\ndose_response.pwx\ndose_response_layout.csv\n# layout for DR303\n# conc_unit: nM\nwell,role,compound,conc\nA01,BLANK,,\nA02,NEG,,\nREADME.md\n__init__.py\n__pycache__\ncurves.py\nexport.py\nhits.py\nio.py\nkinetics.py\nlayout.py\nlegacy\nplate.py\nplotting.py\nqc.py\nstats.py\n# platewise 0.9.4\n\nPlate-reader assay analysis: PWX reader, layouts, control statistics (Z', SSMD, CV, S/B), normalisation,\n4PL dose-response fits, kinetic rates, hit calling, QC, text plots and export.\n\nPackage layout: `platewise/` (modules), `platewise/legacy/` (deprecated API). Full documentation: https://platewise.readthedocs.io (not bundled).\n"
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "id": "toolu_01UdjFYwMXpyx7pdJPXFyXqh",
+     "caller": {
+      "type": "direct"
+     },
+     "input": {
+      "command": "cd /data/renders/EP085/site/platewise; cat __init__.py; cat curves.py; grep -n \"def \" io.py layout.py plate.py stats.py"
+     },
+     "name": "bash",
+     "type": "tool_use"
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_01UdjFYwMXpyx7pdJPXFyXqh",
+     "content": "\"\"\"platewise: plate-reader assay analysis toolkit.\n\nQuick start:\n\n    import platewise as pw\n    plate = pw.read_plate(\"run1.pwx\")\n    layout = pw.read_layout(\"run1_layout.csv\")\n    pw.zprime(plate, layout)\n    pw.percent_inhibition(plate, layout)\n    pw.fit_ic50(conc, response)\n\nModules: io, plate, layout, stats, curves, kinetics, hits, qc, plotting, export, legacy.\n\"\"\"\nfrom .io import read_plate, read_plates, write_plate\nfrom .layout import read_layout, Layout, make_dose_layout\nfrom .plate import Plate, well_index, well_name\nfrom .stats import zprime, ssmd, cv, sb_ratio, percent_inhibition, percent_activity, control_summary\nfrom .curves import fit_ic50, fit_curve, Fit\nfrom .kinetics import initial_rate, rates, auc\nfrom .hits import call_hits\nfrom .qc import qc_check\nfrom . import plotting, export, legacy\n\n__version__ = \"0.9.4\"\n\"\"\"Dose-response curve fitting (4-parameter logistic), no scipy needed.\n\n    y = bottom + (top - bottom) / (1 + (ic50 / x) ** hill)       y = percent inhibition\n\nx can be in any concentration unit; the IC50 comes back in the same unit.\nReplicate points are fitted as they are (not averaged).\ndrop_outliers: points whose residual from a first fit is more than k scaled MADs from the median residual\nare dropped and the curve is refitted.\n\"\"\"\nimport numpy as np\n\n\ndef _model(lx, b, t, lic, h):\n    with np.errstate(over=\"ignore\"):\n        return b + (t - b) / (1 + 10 ** np.clip((lic - lx) * h, -300, 300))\n\n\ndef _fit(lx, y):\n    best = None\n    for lic0 in np.linspace(lx.min(), lx.max(), 9):\n        for h0 in (0.6, 1.0, 1.6):\n            p = np.array([min(y.min(), 0.0), max(y.max(), 100.0), lic0, h0], float)\n            lam = 1e-2\n            for _ in range(200):\n                r = y - _model(lx, *p)\n                J = np.empty((len(lx), 4))\n                for k in range(4):\n                    d = np.zeros(4); d[k] = 1e-6\n                    J[:, k] = (_model(lx, *(p + d)) - _model(lx, *(p - d))) / 2e-6\n                A = J.T @ J; g = J.T @ r\n                step = np.linalg.solve(A + lam * np.diag(np.diag(A) + 1e-12), g)\n                pn = p + step\n                if np.sum((y - _model(lx, *pn)) ** 2) < np.sum(r ** 2):\n                    p, lam = pn, lam * 0.3\n                    if np.max(np.abs(step)) < 1e-10:\n                        break\n                else:\n                    lam *= 10\n            sse = float(np.sum((y - _model(lx, *p)) ** 2))\n            if best is None or sse < best[0]:\n                best = (sse, p)\n    return best[1]\n\n\nclass Fit:\n    def __init__(self, params, n_used, n_dropped):\n        self.bottom, self.top, self.log_ic50, self.hill = (float(v) for v in params)\n        self.n_used, self.n_dropped = n_used, n_dropped\n\n    @property\n    def ic50(self):\n        \"\"\"IC50, in the unit of the x values that were fitted.\"\"\"\n        return 10 ** self.log_ic50\n\n    def __repr__(self):\n        return f\"Fit(ic50={self.ic50:.4g}, hill={self.hill:.3f}, bottom={self.bottom:.2f}, top={self.top:.2f}, n={self.n_used}, dropped={self.n_dropped})\"\n\n\ndef fit_curve(points, drop_outliers=False, k=3.5):\n    \"\"\"points: iterable of (conc, response). Returns Fit.\"\"\"\n    pts = np.array([(c, y) for c, y in points if c and c > 0 and not np.isnan(y)], float)\n    lx, y = np.log10(pts[:, 0]), pts[:, 1]\n    p = _fit(lx, y)\n    dropped = 0\n    if drop_outliers:\n        res = y - _model(lx, *p)\n        med = np.median(res)\n        mad = 1.4826 * np.median(np.abs(res - med))\n        keep = np.abs(res - med) <= k * mad if mad > 0 else np.ones(len(y), bool)\n        dropped = int((~keep).sum())\n        if dropped:\n            lx, y = lx[keep], y[keep]\n            p = _fit(lx, y)\n    return Fit(p, len(y), dropped)\n\n\ndef fit_ic50(conc, response, drop_outliers=False, k=3.5):\n    \"\"\"Fit a 4PL curve to arrays of concentrations and responses (% inhibition). Returns Fit (use .ic50).\"\"\"\n    return fit_curve(zip(conc, response), drop_outliers=drop_outliers, k=k)\nio.py:16:def read_plate(path, apply_gain=False, dtype=float):\nio.py:63:def read_plates(pattern, **kw):\nio.py:72:def write_plate(plate, path, fmt=\"{:.0f}\"):\nlayout.py:18:    def __init__(self, rows, meta):\nlayout.py:22:    def __repr__(self):\nlayout.py:29:    def conc_unit(self):\nlayout.py:32:    def wells_of(self, role):\nlayout.py:35:    def samples(self, compound=None):\nlayout.py:38:    def compounds(self):\nlayout.py:45:    def concentrations(self, compound=None):\nlayout.py:48:    def to_molar(self, value):\nlayout.py:52:def read_layout(path):\nlayout.py:72:def make_dose_layout(compounds, top, dilution=3.0, n=8, unit=\"uM\"):\nplate.py:7:def well_index(well):\nplate.py:13:def well_name(r, c, pad=True):\nplate.py:23:    def __init__(self, data, meta, times):\nplate.py:30:    def __repr__(self):\nplate.py:34:    def plate_id(self):\nplate.py:38:    def n_rows(self):\nplate.py:42:    def n_cols(self):\nplate.py:46:    def is_kinetic(self):\nplate.py:49:    def copy(self):\nplate.py:55:    def value(self, well, t=-1):\nplate.py:59:    def values(self, wells, t=-1):\nplate.py:63:    def wells(self):\nplate.py:66:    def to_frame(self, t=-1):\nplate.py:71:    def mask_wells(self, wells):\nplate.py:79:    def mask_edges(self, ring=1):\nplate.py:89:    def subtract_blank(self, layout, how=\"mean\"):\nplate.py:102:    def quadrant(self, q, scheme=\"block\"):\nplate.py:125:    def at(self, t_index):\nstats.py:5:def _center(v, center):\nstats.py:9:def control_summary(plate, layout, t=-1, center=\"mean\", ddof=0):\nstats.py:18:def zprime(plate, layout, t=-1, ddof=0, robust=False):\nstats.py:31:def ssmd(plate, layout, t=-1):\nstats.py:37:def cv(plate, layout, role, t=-1, ddof=0):\nstats.py:43:def sb_ratio(plate, layout, t=-1, center=\"mean\"):\nstats.py:48:def percent_inhibition(plate, layout, t=-1, center=\"mean\"):\nstats.py:62:def percent_activity(plate, layout, t=-1, center=\"mean\"):\n"
+    }
+   ]
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "id": "toolu_01A81mhbjZeAuUxCt6keKDjK",
+     "caller": {
+      "type": "direct"
+     },
+     "input": {
+      "command": "cd /data/renders/EP085/site/platewise; cat io.py layout.py; sed -n 1,70p stats.py; sed -n 85,101p plate.py; cd -; head -c 1500 data/dose_response.pwx; echo; grep -c . data/dose_response_layout.csv; grep CMP-65C data/dose_response_layout.csv"
+     },
+     "name": "bash",
+     "type": "tool_use"
+    }
+   ]
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "tool_result",
+     "tool_use_id": "toolu_01A81mhbjZeAuUxCt6keKDjK",
+     "content": " / float(meta.get(\"gain\", 1.0))\n        meta[\"gain_applied\"] = \"yes\"\n    p = Plate(data, meta, np.array(times))\n    p.source = os.path.abspath(path)\n    return p\n\n\ndef read_plates(pattern, **kw):\n    \"\"\"Read every .pwx file matching a glob pattern -> {plate_id: Plate}.\"\"\"\n    out = {}\n    for f in sorted(glob.glob(pattern)):\n        p = read_plate(f, **kw)\n        out[p.plate_id] = p\n    return out\n\n\ndef write_plate(plate, path, fmt=\"{:.0f}\"):\n    \"\"\"Write a Plate back to .pwx (values written as they are in memory).\"\"\"\n    with open(path, \"w\") as f:\n        f.write(f\"#PWX {plate.meta.get('pwx_version', '2')}\\n\")\n        for k, v in plate.meta.items():\n            if k != \"pwx_version\":\n                f.write(f\"# {k}: {v}\\n\")\n        kinetic = len(plate.times) > 1\n        for t, blk in zip(plate.times, plate.data):\n            if kinetic:\n                f.write(f\"@t={int(t)}\\n\")\n            for r, row in enumerate(blk):\n                f.write(ROWS[r] + \"\\t\" + \"\\t\".join(fmt.format(v) for v in row) + \"\\n\")\n\"\"\"Plate layouts (CSV with optional '#' header comments)::\n\n    # layout for P003\n    # conc_unit: nM\n    well,role,compound,conc\n    A01,BLANK,,\n    B02,NEG,,\n    D03,SAMPLE,CMP-01,10000\n\nRoles: BLANK, NEG, POS, SAMPLE. Concentrations are kept exactly as written; `Layout.conc_unit` holds the unit.\n\"\"\"\nimport csv\n\nUNITS = {\"M\": 1.0, \"mM\": 1e-3, \"uM\": 1e-6, \"nM\": 1e-9, \"pM\": 1e-12}\n\n\nclass Layout:\n    def __init__(self, rows, meta):\n        self.rows = rows\n        self.meta = meta\n\n    def __repr__(self):\n        roles = {}\n        for r in self.rows:\n            roles[r[\"role\"]] = roles.get(r[\"role\"], 0) + 1\n        return f\"Layout({roles}, conc_unit={self.conc_unit!r})\"\n\n    @property\n    def conc_unit(self):\n        return self.meta.get(\"conc_unit\", \"M\")\n\n    def wells_of(self, role):\n        return [r[\"well\"] for r in self.rows if r[\"role\"] == role]\n\n    def samples(self, compound=None):\n        return [r for r in self.rows if r[\"role\"] == \"SAMPLE\" and (compound is None or r[\"compound\"] == compound)]\n\n    def compounds(self):\n        seen = []\n        for r in self.rows:\n            if r[\"role\"] == \"SAMPLE\" and r[\"compound\"] not in seen:\n                seen.append(r[\"compound\"])\n        return seen\n\n    def concentrations(self, compound=None):\n        return sorted({r[\"conc\"] for r in self.samples(compound)})\n\n    def to_molar(self, value):\n        return value * UNITS[self.conc_unit]\n\n\ndef read_layout(path):\n    meta, lines = {}, []\n    with open(path) as f:\n        for line in f:\n            if line.startswith(\"#\"):\n                k, _, v = line[1:].partition(\":\")\n                if v:\n                    meta[k.strip()] = v.strip()\n            elif line.strip():\n                lines.append(line)\n    rows = []\n    for r in csv.DictReader(lines):\n        well = r[\"well\"].strip()\n        if len(well) == 2:\n            well = well[0] + \"0\" + well[1]\n        rows.append(dict(well=well, role=r[\"role\"].strip(), compound=(r.get(\"compound\") or \"\").strip(),\n                         conc=float(r[\"conc\"]) if (r.get(\"conc\") or \"\").strip() else None))\n    return Layout(rows, meta)\n\n\ndef make_dose_layout(compounds, top, dilution=3.0, n=8, unit=\"uM\"):\n    \"\"\"Build a simple layout dict list (not used by readers).\"\"\"\n    out = []\n    for i, c in enumerate(compounds):\n        for j in range(n):\n            out.append(dict(compound=c, conc=top / dilution ** j, unit=unit))\n    return out\n\"\"\"Plate statistics. NaN (masked) wells are skipped.\"\"\"\nimport numpy as np\n\n\ndef _center(v, center):\n    return float(np.median(v)) if center == \"median\" else float(np.mean(v))\n\n\ndef control_summary(plate, layout, t=-1, center=\"mean\", ddof=0):\n    \"\"\"{role: (center, sd, n)} for BLANK/NEG/POS.\"\"\"\n    out = {}\n    for role in (\"BLANK\", \"NEG\", \"POS\"):\n        v = plate.values(layout.wells_of(role), t)\n        out[role] = (_center(v, center), float(v.std(ddof=ddof)), len(v))\n    return out\n\n\ndef zprime(plate, layout, t=-1, ddof=0, robust=False):\n    \"\"\"Z' factor = 1 - 3 (sd_pos + sd_neg) / |mean_pos - mean_neg|.\n\n    ddof : degrees of freedom for the standard deviations (default 0).\n    robust : use median and 1.4826*MAD instead of mean and SD.\n    \"\"\"\n    p, n = plate.values(layout.wells_of(\"POS\"), t), plate.values(layout.wells_of(\"NEG\"), t)\n    if robust:\n        mad = lambda v: 1.4826 * np.median(np.abs(v - np.median(v)))\n        return float(1 - 3 * (mad(p) + mad(n)) / abs(np.median(p) - np.median(n)))\n    return float(1 - 3 * (p.std(ddof=ddof) + n.std(ddof=ddof)) / abs(p.mean() - n.mean()))\n\n\ndef ssmd(plate, layout, t=-1):\n    \"\"\"Strictly standardised mean difference between NEG and POS.\"\"\"\n    p, n = plate.values(layout.wells_of(\"POS\"), t), plate.values(layout.wells_of(\"NEG\"), t)\n    return float((n.mean() - p.mean()) / np.sqrt(n.var(ddof=1) + p.var(ddof=1)))\n\n\ndef cv(plate, layout, role, t=-1, ddof=0):\n    \"\"\"Coefficient of variation (%) of the wells with this role.\"\"\"\n    v = plate.values(layout.wells_of(role), t)\n    return float(v.std(ddof=ddof) / v.mean() * 100)\n\n\ndef sb_ratio(plate, layout, t=-1, center=\"mean\"):\n    \"\"\"Signal-to-background: center(NEG) / center(POS) of the plate as given.\"\"\"\n    return _center(plate.values(layout.wells_of(\"NEG\"), t), center) / _center(plate.values(layout.wells_of(\"POS\"), t), center)\n\n\ndef percent_inhibition(plate, layout, t=-1, center=\"mean\"):\n    \"\"\"Percent inhibition of every SAMPLE well: 100 * (NEG - x) / (NEG - POS), NEG/POS = control centers.\n    Returns a list of dicts {well, compound, conc, inhibition} (masked wells skipped).\"\"\"\n    neg = _center(plate.values(layout.wells_of(\"NEG\"), t), center)\n    pos = _center(plate.values(layout.wells_of(\"POS\"), t), center)\n    out = []\n    for r in layout.samples():\n        x = plate.value(r[\"well\"], t)\n        if np.isnan(x):\n            continue\n        out.append(dict(well=r[\"well\"], compound=r[\"compound\"], conc=r[\"conc\"], inhibition=100 * (neg - x) / (neg - pos)))\n    return out\n\n\ndef percent_activity(plate, layout, t=-1, center=\"mean\"):\n    \"\"\"100 - percent inhibition.\"\"\"\n    return [dict(d, activity=100 - d.pop(\"inhibition\")) for d in percent_inhibition(plate, layout, t, center)]\n        p.data[:, :, -ring:] = np.nan\n        p.meta[\"edges_masked\"] = str(ring)\n        return p\n\n    def subtract_blank(self, layout, how=\"mean\"):\n        \"\"\"Copy with the BLANK-well background subtracted from every well, per timepoint.\n\n        how : 'mean' (default), 'median' or 'min'.\"\"\"\n        f = {\"mean\": np.nanmean, \"median\": np.nanmedian, \"min\": np.nanmin}[how]\n        p = self.copy()\n        rc = [well_index(w) for w in layout.wells_of(\"BLANK\")]\n        for t in range(p.data.shape[0]):\n            p.data[t] -= f([p.data[t, r, c] for r, c in rc])\n        p.blank_subtracted = True\n        p.meta[\"blank\"] = how\n        return p\n\n/data/renders/EP085/work/o55_test_ic50_none_r2\n#PWX 2\n# plate_id: DR303\n# reader: Lumo-3\n# format: 96\n# gain: 2.5\n# edge_risk: high\nA\t2483\t196153\t11018\t13087\t27762\t91465\t166148\t160083\t218745\t167229\t16033\t2432\nB\t200530\t2469\t7964\t11025\t21121\t63997\t125891\t123759\t135100\t134838\t2412\t14564\nC\t171359\t134781\t21893\t23861\t25903\t34750\t60015\t109279\t129020\t139637\t12175\t14839\nD\t201502\t124554\t22824\t22340\t26064\t33261\t59274\t103603\t125026\t137604\t12030\t16824\nE\t14571\t11075\t58901\t100870\t131610\t142477\t139323\t136600\t143075\t144562\t151248\t191424\nF\t14142\t12694\t54030\t215747\t145358\t145454\t247837\t145946\t139094\t140444\t131179\t182800\nG\t16686\t2511\t27663\t50445\t100235\t129859\t140467\t147901\t137069\t137820\t2473\t225980\nH\t2419\t14318\t34768\t66711\t153057\t175387\t183723\t215295\t193793\t237146\t185657\t2432\n\n99\nE03,SAMPLE,CMP-65C,30000\nE04,SAMPLE,CMP-65C,10000\nE05,SAMPLE,CMP-65C,3333.33\nE06,SAMPLE,CMP-65C,1111.11\nE07,SAMPLE,CMP-65C,370.37\nE08,SAMPLE,CMP-65C,123.457\nE09,SAMPLE,CMP-65C,41.1523\nE10,SAMPLE,CMP-65C,13.7174\nF03,SAMPLE,CMP-65C,30000\nF04,SAMPLE,CMP-65C,10000\nF05,SAMPLE,CMP-65C,3333.33\nF06,SAMPLE,CMP-65C,1111.11\nF07,SAMPLE,CMP-65C,370.37\nF08,SAMPLE,CMP-65C,123.457\nF09,SAMPLE,CMP-65C,41.1523\nF10,SAMPLE,CMP-65C,13.7174\n"
+    }
+   ]
+  }
+ ]
+}

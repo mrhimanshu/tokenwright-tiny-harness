@@ -1,0 +1,309 @@
+[
+ {
+  "role": "user",
+  "content": "You maintain the skill file that coding agents (claude-haiku-5-5) use when they analyse this lab's plate-reader assays with the Python package platewise.\nWorkspace: /data/renders/EP085/meta_opt_haiku_e3\n- platewise_source/: the package source\n- train_tasks/<task>/: question.txt, data/, answer.json (the lab's correct answer)\n- runs/: one condensed transcript per agent run on the training tasks, and runs/SUMMARY.txt (ok, loaded_skill, answer vs expected)\n- SKILL.md: the current skill the agents had\n\nThis round: 24/24 training runs correct, skill loaded in 24/24.\nFind out WHY runs failed: wrong method or options, missed lab conventions, or the skill not being loaded (then improve the description). Use bash to inspect files and run python (platewise is importable) to test which analysis choices reproduce the lab's answers. Then write an improved SKILL.md with write_skill. It is tested on NEW plates and questions, so write general, correct instructions and conventions (never hard-code these answers). Keep it concise and actionable.\nThe file must start with YAML frontmatter:\n---\nname: platewise-lab\ndescription: <one or two sentences that tell an agent WHEN to load this skill>\n---\nfollowed by Markdown instructions. Coding agents only see the name and description until they choose to load the skill.\nCall write_skill with the full file, then finish."
+ },
+ {
+  "role": "assistant",
+  "content": [
+   {
+    "signature": "CAQSuwYKEAgkGAI4AUIIdGhpbmtpbmcSDNF1Wp4zUpwo9s0ykBoMhqoVr87hT0rh4JcfIjAG2IXA2rcvTRqQex0zP+LElKC+OnaKqbVY3WF1FNesEoV5A4EC2PWtbqDJsq3Dxhkq2AU2xCMuIwLbq0jQv1MPiMY+lFpMxgjJDMu+tyctyBzbleMUaXqrYCrk15+xoBspLBljoyBETzQZSJCQRXMqhnjdHLiBcNV77TqIAAzKYDGkX7XRp9agMu7nFYnfywzqkGSZBKVuEH7br1OwsqNXaOjeT8K4sdZsbOhXwJ3/+xtgCmYzmcU0pWY2ZKsVlFpcK1QArVxrq6XIWd8m550KGr8jq0amN1+3zdRdW2xFwmqkZYToc0l0helOo/kp1YlbXDwSFCKwFk+Um/xl8J8VHEh0ZggHBQRvLSwMVk40SIkSvUriSO2pWMH4qZrBpelQeJChKoELToy59tkI+5wjZlJWZTLGLKWTckKEpzN9wjU2uFJsPJsvbWWNhbxFYPtOAdt69Vcq32aQ5oYbQkuePsey2vMIwHezXwTmAu6iM5eoBQ8+d11Hf9rBENQ9B84Tc3mzSGVsdt5a1k3WBjcZwd3PUlOYH/7T2ygFUS2KD+nrvMY8PLvYgn5EaxGuE2wcczet0+O8S3saRDscmowD5rfl06WCbFF5gGJlgL5p1jfjhihS/d59awfoXK7Egh4N51N32a4Q+pGv9nkAgvwE/4qZogQL/7fnnUCG7Nyloks9OSxoW6ID+R0521il0r5s1yDMqHuY6heSqOyBXOogO1QXVkxC3AqqbCwQLGUH8E5uwacubfbMtVtFUBDDoo2LfRjNWMdn2fTo+LC5Kkg/l6D0BulRs6Uy7eoRy3Y7V/iGH8dE7VTADzHz+HczOCR2u1o5bybztZdMSQQB9meM8Hy7Hm68Ski3JNtsxOHKxlFGFThhomINIdkx+EwmONZuIbRYYDPCTZ9WoTESBHCIlAdsQBIGQaZ1u2MdFP/a60Y995j+YrbRLPy+BAfiDDDNIyFXmywDELAlQpgDt8Hsb+rBvCptZdIaAvRIN2fsynrDgCE9KCyyTL09xHVladQbM/u3c9o42zlUDhgB",
+    "thinking": "",
+    "type": "thinking"
+   },
+   {
+    "id": "toolu_01Nds8TY7NiQbJvsAPgFy1x1",
+    "caller": {
+     "type": "direct"
+    },
+    "input": {
+     "command": "cd /data/renders/EP085/meta_opt_haiku_e3; cat SKILL.md; echo ----; cat runs/SUMMARY.txt | head -50; ls train_tasks | head; ls platewise_source"
+    },
+    "name": "bash",
+    "type": "tool_use"
+   }
+  ]
+ },
+ {
+  "role": "user",
+  "content": [
+   {
+    "type": "tool_result",
+    "tool_use_id": "toolu_01Nds8TY7NiQbJvsAPgFy1x1",
+    "content": "'s answers. Use the recipes below instead of the defaults. You do not need to read the package source; everything you need is here. Run the recipe for the question type, report the requested number at the requested rounding, and stop.\n\n## Step 0: load every plate the same way\n\n```python\nimport platewise as pw, numpy as np\np = pw.read_plate(path, apply_gain=True)     # ALWAYS divide counts by the header gain\nl = pw.read_layout(layout_csv)               # l.conc_unit is the layout concentration unit (check it: nM, uM...)\nif p.meta.get(\"edge_risk\", \"\").lower() == \"high\":\n    p = p.mask_edges()                       # outer ring of wells -> NaN\n# edge_risk is per plate (read the header of EACH plate). low -> do NOT mask.\n```\n\nMasked wells are NaN and are skipped by platewise functions. Read single wells with `p.value(well)`, several with `p.values(wells)`.\n\nEdge masking is decisive. On this lab's data, masking high-edge_risk plates changes the answer for Z', S/B, percent inhibition, hit counts, and QC. Do not skip it, and do not apply it to low-edge_risk plates.\n\n## Recipes by question type\n\n**Z' factor** (sample SD, ddof=1; the package default ddof=0 is wrong here):\n`pw.zprime(p, l, ddof=1)` on the loaded (masked if high) plate.\n\n**Signal-to-background (S/B)**: blank-subtract, then ratio of means:\n```python\nq = p.subtract_blank(l)                      # per-timepoint mean of BLANK wells\nneg = q.values(l.wells_of(\"NEG\")); pos = q.values(l.wells_of(\"POS\"))\nsb = neg.mean() / pos.mean()                 # mean-based, not median\n```\n\n**Percent inhibition** (median controls):\n`pw.percent_inhibition(p, l, center=\"median\")` returns 100*(NEG_med - x)/(NEG_med - POS_med) for each SAMPLE well, as a list of dicts with keys well, compound, conc, inhibition. Blank subtraction does not change percent inhibition. Pick the entry for the requested well.\n\n**IC50 / dose-response** (4PL, outlier dropping on, replicates fitted individually):\n```python\ninh = pw.percent_inhibition(p, l, center=\"median\")\npts = [(d[\"conc\"], d[\"inhibition\"]) for d in inh if d[\"compound\"] == cmpd]\nf = pw.fit_curve(pts, drop_outliers=True)\nic50 = f.ic50                                # in the layout's conc_unit\n```\nConvert to the unit the question asks for. For example, if the layout is nM and the question asks \u00b5M, divide by 1000. Round as requested.\n\n**Kinetic initial rate** (slope per minute, linear window from the header):\n```python\nimport platewise.kinetics as kin\np = pw.read_plate(path, apply_gain=True)\nq = p.subtract_blank(l)                      # per-timepoint blank subtraction (blank drifts)\nw = int(p.meta[\"linear_window\"])             # header value, NOT all timepoints\nrate = kin.initial_rate(q, well, window=w, per=\"min\")\n```\nUsing all timepoints, skipping the blank, or skipping the gain gives a wrong rate. Note: `linear_window` is in the header of kinetic plates; it is not always present, so check it first.\n\n**Hit calling** (% inhibition at a concentration; threshold 50 unless the question says otherwise):\n```python\nhits = pw.call_hits(p, l, conc, threshold=50, center=\"median\")   # p masked if high edge_risk\nn = len(hits)\n```\n`conc` is in layout units. For a 10 \u00b5M question with a \u00b5M layout, pass 10.0. For a nM layout, pass 10000.0 for 10 \u00b5M. Count the returned list.\n\n**Plate QC** (which plates fail assay QC):\nFor each plate, load with the rules above (mask if high), compute `pw.zprime(p, l, ddof=1)`. A plate FAILS if Z' < 0.5. This is the standard Z' acceptance threshold (Zhang et al., 1999), and it is the lab's threshold. The package default z_min=0.4 is wrong. Report the header `plate_id` values, comma-separated, or \"none\".\n\n**384-well quadrant stamp** (4-head pipettor, interleaved):\n```python\nq3 = p.quadrant(3, scheme=\"interleaved\")     # also 1, 2, 4\nz = pw.zprime(q3, l_source, ddof=1)          # l_source = the 96-well source layout\n```\nThe default scheme=\"block\" is wrong for these stamps. It gives a nonsensical negative Z'. Quadrant stamps normally have edge_risk low, so don't mask. Check the header first and mask only if it says high.\n\n## Checks before you answer\n- Did you apply the gain and the edge mask for this plate (per its own header)?\n- Is the ddof, the median/mean choice, and the blank subtraction right for this question type?\n- Is the layout concentration unit converted to the question's unit?\n- Is the rounding the one requested?\nIf a Z' comes out negative or wildly off, you most likely used block quadrants or forgot to mask edges.\n\n## Submitting the answer\nSubmit only the plain answer: the number at the requested decimals or significant figures, a single integer for counts, or comma-separated plate IDs (or \"none\") for QC. Do NOT include XML/markup tags, brackets, or extra text in the submitted value. One run failed only because its submitted answer contained stray markup (`QC101-2</answer></invoke>`) even though the analysis was right. Pass the value as a clean string.\n\n## Common mistakes seen\n- Not masking edges on high-edge_risk plates (Z', S/B, hits, percent, and QC all change).\n- Using ddof=0 for Z' or quadrant Z'.\n- Using mean controls for percent inhibition or IC50 instead of median.\n- Ignoring the header gain, the header linear_window, or the layout conc_unit.\n- Forgetting outlier dropping in the IC50 fit, or fitting the mean of replicates instead of each replicate.\n- Using the block quadrant scheme for 384-well stamps.\n- Submitting the answer with markup or extra text around it.\n----\nh55_train_hits_opt_haiku_e2_r0: ok=True loaded_skill=True answer='6' expected=6 turns=4\nh55_train_hits_opt_haiku_e2_r1: ok=True loaded_skill=True answer='6' expected=6 turns=4\nh55_train_hits_opt_haiku_e2_r2: ok=True loaded_skill=True answer='6' expected=6 turns=5\nh55_train_ic50_opt_haiku_e2_r0: ok=True loaded_skill=True answer='0.0463' expected=0.0463 turns=3\nh55_train_ic50_opt_haiku_e2_r1: ok=True loaded_skill=True answer='0.0463' expected=0.0463 turns=3\nh55_train_ic50_opt_haiku_e2_r2: ok=True loaded_skill=True answer='0.0463' expected=0.0463 turns=3\nh55_train_kinetic_opt_haiku_e2_r0: ok=True loaded_skill=True answer='873.3' expected=873.7 turns=4\nh55_train_kinetic_opt_haiku_e2_r1: ok=True loaded_skill=True answer='873.3' expected=873.7 turns=5\nh55_train_kinetic_opt_haiku_e2_r2: ok=True loaded_skill=True answer='873.3' expected=873.7 turns=4\nh55_train_percent_opt_haiku_e2_r0: ok=True loaded_skill=True answer='14.9' expected=14.9 turns=4\nh55_train_percent_opt_haiku_e2_r1: ok=True loaded_skill=True answer='14.9' expected=14.9 turns=4\nh55_train_percent_opt_haiku_e2_r2: ok=True loaded_skill=True answer='14.9' expected=14.9 turns=4\nh55_train_qc_opt_haiku_e2_r0: ok=True loaded_skill=True answer='QC101-2' expected=['QC101-2'] turns=4\nh55_train_qc_opt_haiku_e2_r1: ok=True loaded_skill=True answer='QC101-2' expected=['QC101-2'] turns=4\nh55_train_qc_opt_haiku_e2_r2: ok=True loaded_skill=True answer='QC101-2' expected=['QC101-2'] turns=4\nh55_train_quadrant_opt_haiku_e2_r0: ok=True loaded_skill=True answer='0.622' expected=0.622 turns=3\nh55_train_quadrant_opt_haiku_e2_r1: ok=True loaded_skill=True answer='0.622' expected=0.622 turns=4\nh55_train_quadrant_opt_haiku_e2_r2: ok=True loaded_skill=True answer='0.622' expected=0.622 turns=3\nh55_train_sb_opt_haiku_e2_r0: ok=True loaded_skill=True answer='14.88' expected=14.88 turns=3\nh55_train_sb_opt_haiku_e2_r1: ok=True loaded_skill=True answer='14.88</answer>\\n</invoke>\\n' expected=14.88 turns=3\nh55_train_sb_opt_haiku_e2_r2: ok=True loaded_skill=True answer='14.88' expected=14.88 turns=4\nh55_train_zprime_opt_haiku_e2_r0: ok=True loaded_skill=True answer='0.810' expected=0.81 turns=3\nh55_train_zprime_opt_haiku_e2_r1: ok=True loaded_skill=True answer='0.810' expected=0.81 turns=3\nh55_train_zprime_opt_haiku_e2_r2: ok=True loaded_skill=True answer='0.810' expected=0.81 turns=5\nhits\nic50\nkinetic\npercent\nqc\nquadrant\nsb\nzprime\nREADME.md\n__init__.py\n__pycache__\ncurves.py\nexport.py\nhits.py\nio.py\nkinetics.py\nlayout.py\nlegacy\nplate.py\nplotting.py\nqc.py\nstats.py\n"
+   }
+  ]
+ },
+ {
+  "role": "assistant",
+  "content": [
+   {
+    "signature": "CAQShwoKEAgkGAI4AUIIdGhpbmtpbmcSDIvMR2ahnh+eq/gDqBoMtAHy+SvKntTXLH1DIjAWu4CwBIN06Ar9whgaxmaJ1uPxnKeeBbqqoKTy8o09CrIjali+OZOL60LslrZ/76QqpAmJMwmnd9vwqzczl9oq5rUOREtvmT6PEdTicmrOnVOulwMlrfKqzX6180h+94RZjPR7RYPaQPJvuxY5CcDJaX+jWXgh07cVCP47XxgYo1beH0zcSOZ+omSa/9EqU4JtjP3CP2dAIwzhMPMpoT2K7g13AMu/jRr37cbINThcjlk+MJ9SNSwOflX0vbyLKcE4v77UDQjF577nLKKiyzgn57O3s5Ss2cwW5zdhTw4F9g0/nMA+3aMyFtfK2kdLvcApSMhZxPF2IoNoHW3/BTeUcXN9bcG/vGGwJa9JHxbpBVPBF6Fq1ImvaLD4W9EH/vJXzutuv0zsVvvegC8UjCay/Ul3AYd2AIvLse0TaXDfFrCOqHX8jx11Q7jxV0pwqZw7GNIcAapbBxKfBp8h9Ch3Y0uJcuICVPu1nvjJQCLaZk8JK8RqKTj63yM2w2U3L6Td4kNaPQXgzJTKCTddt5IMxATOpB4ThshtOX7mDzetEuOYa/yq0arZLI6HYQuNbOApiMlRZT9a+0+YcFAfL1VX1jpW2EzwH4duT7sqcF2vKS/TUeC5wm45VLeV/1174CtQMOLmfu0GQ+YnYfra3sZZ98ZAjh6QXzxCnzjr+cTnMu56fdegFDrEjdQq5aaNtGr21+VWV6+PU2ILSggIjCh9mjsZYIt7uihUM5//VNentVa+u0xyK1Cv1Q0xRinCO50/RvfDh5ZU12/qX0qtqnlJO3BEwJG42x51bbG3zDhrwxL1mMZsaLdQowOfXULnW/IewhCMyLFMcX7Ws3vBlogWQ1RuEi1L/NhSWFvTgu6nGuYXe3zE6z6aHX/e9sxSznEYvvdy40tHQzCcngah9SNPUX4D4Py0zsnr4skGlH2o9adXc+3Xn3Vrax1IAoCo2fWGdmejS9jsKg2wmFA/A+ZqEsQXIMmcnWbFc70JQxAHbUapaNGC5kBIwI6YVag8x3eHNgyzzuO6p9m8tKiZbOKmfFrVwYNEn73JwTc9V4sDvjY0SigzJ2ITxgp+Hja+o468O22p9Gk9NP62eqfJYEaMjwIEVs3v30G/uNOFN22F87psIjxlkYcSO/pG4RBwInPBYfm6faYXX9E+kAZQO9lXE86pOxEfBNbOeq+ZKsKm/y3P8X4XpB8RpWGOBtKLnkdplD3+rZdLMdz6O7T+U/KHToPlkxJBqDGD9nfNHterShp6Lv6C4b8vnVoL+ZX8/bpkCd30Xu5Uj+IfNJB7GTjvsHh3lcHyqwa8UtG/QxOP7p8Bj3tI0FKnz0AMLqSzdBWqu6NcPY6+MEp5AoBO0gIrgtmEkDWWPKC+CsOuNy9DdZVhgWCthdqnm34WD2dRg7cQlj3TaYZ1SqyklADDbzY7ylwrvKx3zlbblnRYh4OHE5fqTSEXfjEzjsTWbDBi+AKXDx19RUWC1D4dURpzwbdl7FwDyCPyCwJgFHJAy77EUf7BxEYDQDF+Pa7Lz3PA5CQkksvjJ6c3LoiKlGlbnriiLNDE6f1ROjamYLexlhqKLB/CdImdEP0b5t34fTyf+KEop8sTCaCYAAaSA5DXR1RGsbAeoGLJN0Pn0WAnRKHoO2Xb5IZ8gMEYAQ==",
+    "thinking": "",
+    "type": "thinking"
+   },
+   {
+    "id": "toolu_015ECv3cH5WRFgeMoQpgCDVZ",
+    "caller": {
+     "type": "direct"
+    },
+    "input": {
+     "command": "cd /data/renders/EP085/meta_opt_haiku_e3; head -c 300 SKILL.md | xxd | head -3; for t in train_tasks/*; do echo \"== $t\"; cat $t/question.txt; echo; cat $t/answer.json; echo; ls $t/data; done 2>&1 | head -150; ls runs | head -3"
+    },
+    "name": "bash",
+    "type": "tool_use"
+   }
+  ]
+ },
+ {
+  "role": "user",
+  "content": [
+   {
+    "type": "tool_result",
+    "tool_use_id": "toolu_015ECv3cH5WRFgeMoQpgCDVZ",
+    "content": "== train_tasks/hits\nPrimary screen: data/primary.pwx with layout data/primary_layout.csv (replicate wells per compound). How many compounds reach at least 50% inhibition at 10 uM? Answer with a single integer.\n{\"answer\": 6, \"tol\": [\"exact\", 0]}\nprimary.pwx\nprimary_layout.csv\n== train_tasks/ic50\nPlate data/dose_response.pwx (layout data/dose_response_layout.csv) is a dose-response run. What is the IC50 of CMP-27C in micromolar? Answer with the number to 3 significant figures.\n{\"answer\": 0.0463, \"tol\": [\"rel\", 0.01]}\ndose_response.pwx\ndose_response_layout.csv\n== train_tasks/kinetic\ndata/kinetic_read.pwx is a kinetic read (layout data/kinetic_read_layout.csv). What is the initial rate of well F04, in signal units per minute? Answer with the number to 4 significant figures.\n{\"answer\": 873.7, \"tol\": [\"rel\", 0.005]}\nkinetic_read.pwx\nkinetic_read_layout.csv\n== train_tasks/percent\nWhat is the percent inhibition in well C07 of data/assay_b.pwx (layout data/assay_b_layout.csv)? Answer to 1 decimal place.\n{\"answer\": 14.9, \"tol\": [\"abs\", 0.15]}\nassay_b.pwx\nassay_b_layout.csv\n== train_tasks/qc\ndata/ holds four plates (plate1..plate4 .pwx, each with its _layout.csv). Which plates fail assay QC? Answer with the failing plate ids (the plate_id in each file header), comma-separated, or 'none'.\n{\"answer\": [\"QC101-2\"], \"tol\": [\"set\", 0]}\nplate1.pwx\nplate1_layout.csv\nplate2.pwx\nplate2_layout.csv\nplate3.pwx\nplate3_layout.csv\nplate4.pwx\nplate4_layout.csv\n== train_tasks/quadrant\ndata/stamp384.pwx is a 384-well plate stamped from four 96-well source plates with a 4-head pipettor; every source plate used the layout data/source96_layout.csv. What is the Z' factor of the quadrant 3 source plate? Answer to 3 decimal places.\n{\"answer\": 0.622, \"tol\": [\"abs\", 0.002]}\nsource96_layout.csv\nstamp384.pwx\n== train_tasks/sb\nWhat is the signal-to-background ratio of data/window_check.pwx (layout data/window_check_layout.csv)? Answer to 2 decimal places.\n{\"answer\": 14.88, \"tol\": [\"rel\", 0.005]}\nwindow_check.pwx\nwindow_check_layout.csv\n== train_tasks/zprime\nWhat is the Z' factor of the plate data/screen_07.pwx (layout: data/screen_07_layout.csv)? Answer with the number to 3 decimal places.\n{\"answer\": 0.81, \"tol\": [\"abs\", 0.002]}\nscreen_07.pwx\nscreen_07_layout.csv\nSUMMARY.txt\nh55_train_hits_opt_haiku_e2_r0.txt\nh55_train_hits_opt_haiku_e2_r1.txt\nbash: line 1: xxd: command not found\n"
+   }
+  ]
+ },
+ {
+  "role": "assistant",
+  "content": [
+   {
+    "signature": "CAQSywoKEAgkGAI4AUIIdGhpbmtpbmcSDH/J66qNnWoGp/wQvBoMjPwUmHZJdioxZRL2IjBxhllCBpi/GV/auOZr6Outw5DSOijdz0Yekv05ESkralvf22rtjkzRbbDXfmWx3Wcq6AnQUEntyRPnH+gk2fNbTvMlYWhYVcxY5rCMjC8tFnHXkQf9U4NbSrKlT5w4k2j4zAYX7X4UW/58wpLaesuiSVQqSeZh4fmANrOPT8563z1WSpd8c2MJPRY280m8JV/eu5pp6I8GiMLJsNGIzchmf6uKnJnzlRUTpLlFjNk/FZwFRdkXT60fto+tPbkK9N1BF6wLGd9wR8Ew/IkxhTKzgznikwYyN8wRgZj81QaSn5ZDoaYFxlOXW6bottObsOfE5Vf3UDX2yBejsNJ9H2yAFXFnsQWQXg3SaU7/JKyXO0BLa7Ss1h+UW+lJaMpRC5arwGPvozhSbRLP8st2zRx6u5HXzdGY/Cdjr0A6gpW0lx277wVgnf0XdQFXaSF2njre9jAusbYGM8OMN2sRT6aQGpMnCqzFpWI8/ZPVw5YZ1kW9f6M0U3114VOUQ8PyDN7Qyaor6pd88Cx8ECr2EDFXutiZbqH/IDnNQwShQNETas2nWoGKdaQIPLQAl7sdNYYni/vPr0ikM+JQI6JBQx7uIggCIx+YK0SAlFroDDju87W4vN2ZGzYSGlORHultabUpCTrDys2XSBQLRKKmGNeZPFt7vsAaPqCfIiZCMKZY0T7OohoEiklhBLlp+UP9GrtZcrPzJKit7LHJvAkEFUUfDe3HyTbxFaoewvAoWNZdGP3cR9xu0qY1OItgVOM0fDicmbRHhMBn5QEb8d+pnGm/DbM8xzUOAMVJBm8PGvx+0uM6vzoSzltV1VAWwZvz0msidy1WyqRFBxB2K6TB1kUhqACfGEgTGlQQj6phCQueQ5cvCzDlCOAL9denGSJ//kHVnnRWrU4uelvJiZsOqAW36uzMotO9Yo5BIT6DdyGCjxIud6jnJIlBoSQZOrnpN0kzPntSTdcZsBgCtlGjYtPBrwRyl/Bk6gE4XYv/aWIXdonWRiwUl9QOadFPiXbS0hSHVIeutbsI90A7E2YZngdU20zf8gvSxS8q6+CB5tCqW1NcYLEAfoCvibcuSFNzZNnd5HqooVaKWnqO5i+/YiXng4xpIUIKqHsDw6qh6bI8sH3xCqohJnkBgUNq6jsUEZlOYCQhSCAGA2O+iosjRz1dS/7DeQJJGt3UXRYY/NXgBsu1446WJgGGFFGX+j5o16NHqTTCgtx2Gau11Hh/L/09rp06csSJnGDoKIVq0JGe8kcmI3BysQWW0Xx0C1DJ2+YNonYzLLwK5+63O6dMGtdxDwxG8coiOM6ZszWM6aq5g4uGece9w1Ts8CeWbkpw6BNeIwS+2BfN28t2b5IYtjwKzXky2pnIKOcecYWCEJk/LoUjgnuT2odqiepklXLJb4L3HY60fW3fv9PMYfzUvmWf22F2T5ySAAw/cfR5g7bvmYhnhnSoorecSAwMs/tcs2rnirjZcYzCNJjr6xOPzpY+M53CVjyzMKwlVujpqlIO4lTh+8gen07uSgKK9IgqZaKOggo7Yeyu+rNbuYX17/CxMaMcc20bF9JCkwCY0B5RYftMkTdKVZQVecNzhhkLYxwFdFpOhAU6F8otOftzQIJgoMutJSYJIv2uY7WFESJCHrEwpqXnPVAPjp/lV5NgpCy/L3GCuveKAC6csi2FZqyEGnZMfppwtis0EveDzITzHsxXhZJask8FxPUmEY1BiXbS+u/5vEvU5kOvRBgB",
+    "thinking": "",
+    "type": "thinking"
+   },
+   {
+    "id": "toolu_01DkSynP1DkKmSwct9syiYWp",
+    "caller": {
+     "type": "direct"
+    },
+    "input": {
+     "command": "cd /data/renders/EP085/meta_opt_haiku_e3; head -c 200 SKILL.md; echo; echo ----; cat platewise_source/README.md | head -80; echo ----; grep -n \"def \\|z_min\\|ddof\" platewise_source/qc.py platewise_source/stats.py platewise_source/hits.py platewise_source/plate.py | head -80"
+    },
+    "name": "bash",
+    "type": "tool_use"
+   }
+  ]
+ },
+ {
+  "role": "user",
+  "content": [
+   {
+    "type": "tool_result",
+    "tool_use_id": "toolu_01DkSynP1DkKmSwct9syiYWp",
+    "content": "---\nname: platewise-lab\ndescription: Load this skill whenever a question involves plate-reader data with the platewise package or its .pwx and layout CSV files, including Z' factor, signal-to-backgrou\n----\n# platewise 0.9.4\n\nPlate-reader assay analysis: PWX reader, layouts, control statistics (Z', SSMD, CV, S/B), normalisation,\n4PL dose-response fits, kinetic rates, hit calling, QC, text plots and export.\n\nPackage layout: `platewise/` (modules), `platewise/legacy/` (deprecated API). Full documentation: https://platewise.readthedocs.io (not bundled).\n----\nplatewise_source/qc.py:5:def qc_check(plate, layout, z_min=0.4, cv_max=20.0, ddof=0):\nplatewise_source/qc.py:6:    \"\"\"Return dict(passed, zprime, cv_neg). A plate passes if Z' >= z_min and CV(NEG) <= cv_max.\"\"\"\nplatewise_source/qc.py:7:    z = zprime(plate, layout, ddof=ddof)\nplatewise_source/qc.py:8:    c = cv(plate, layout, \"NEG\", ddof=ddof)\nplatewise_source/qc.py:9:    return dict(passed=bool(z >= z_min and c <= cv_max), zprime=z, cv_neg=c)\nplatewise_source/stats.py:5:def _center(v, center):\nplatewise_source/stats.py:9:def control_summary(plate, layout, t=-1, center=\"mean\", ddof=0):\nplatewise_source/stats.py:14:        out[role] = (_center(v, center), float(v.std(ddof=ddof)), len(v))\nplatewise_source/stats.py:18:def zprime(plate, layout, t=-1, ddof=0, robust=False):\nplatewise_source/stats.py:21:    ddof : degrees of freedom for the standard deviations (default 0).\nplatewise_source/stats.py:28:    return float(1 - 3 * (p.std(ddof=ddof) + n.std(ddof=ddof)) / abs(p.mean() - n.mean()))\nplatewise_source/stats.py:31:def ssmd(plate, layout, t=-1):\nplatewise_source/stats.py:34:    return float((n.mean() - p.mean()) / np.sqrt(n.var(ddof=1) + p.var(ddof=1)))\nplatewise_source/stats.py:37:def cv(plate, layout, role, t=-1, ddof=0):\nplatewise_source/stats.py:40:    return float(v.std(ddof=ddof) / v.mean() * 100)\nplatewise_source/stats.py:43:def sb_ratio(plate, layout, t=-1, center=\"mean\"):\nplatewise_source/stats.py:48:def percent_inhibition(plate, layout, t=-1, center=\"mean\"):\nplatewise_source/stats.py:62:def percent_activity(plate, layout, t=-1, center=\"mean\"):\nplatewise_source/hits.py:6:def call_hits(plate, layout, conc, threshold=50.0, aggregate=\"mean\", center=\"mean\"):\nplatewise_source/plate.py:7:def well_index(well):\nplatewise_source/plate.py:13:def well_name(r, c, pad=True):\nplatewise_source/plate.py:23:    def __init__(self, data, meta, times):\nplatewise_source/plate.py:30:    def __repr__(self):\nplatewise_source/plate.py:34:    def plate_id(self):\nplatewise_source/plate.py:38:    def n_rows(self):\nplatewise_source/plate.py:42:    def n_cols(self):\nplatewise_source/plate.py:46:    def is_kinetic(self):\nplatewise_source/plate.py:49:    def copy(self):\nplatewise_source/plate.py:55:    def value(self, well, t=-1):\nplatewise_source/plate.py:59:    def values(self, wells, t=-1):\nplatewise_source/plate.py:63:    def wells(self):\nplatewise_source/plate.py:66:    def to_frame(self, t=-1):\nplatewise_source/plate.py:71:    def mask_wells(self, wells):\nplatewise_source/plate.py:79:    def mask_edges(self, ring=1):\nplatewise_source/plate.py:89:    def subtract_blank(self, layout, how=\"mean\"):\nplatewise_source/plate.py:102:    def quadrant(self, q, scheme=\"block\"):\nplatewise_source/plate.py:125:    def at(self, t_index):\n"
+   }
+  ]
+ },
+ {
+  "role": "assistant",
+  "content": [
+   {
+    "signature": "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",
+    "thinking": "",
+    "type": "thinking"
+   },
+   {
+    "id": "toolu_012gyKqMPRGmY4NEJbLtyLaW",
+    "caller": {
+     "type": "direct"
+    },
+    "input": {
+     "command": "cd /data/renders/EP085/meta_opt_haiku_e3/train_tasks; cd qc; for i in 1 2 3 4; do python -c \"\nimport platewise as pw\np=pw.read_plate('data/plate$i.pwx',apply_gain=True); l=pw.read_layout('data/plate${i}_layout.csv')\nprint(p.meta.get('plate_id'), p.meta.get('edge_risk'), p.meta.get('gain'))\nfor m in [False,True]:\n    q=p.mask_edges() if (m and p.meta.get('edge_risk','').lower()=='high') else p\n    print('  mask' if m else '  raw', round(pw.zprime(q,l,ddof=1),3), round(pw.zprime(q,l,ddof=0),3))\n\" 2>&1 | tail -5; done; cd ../zprime; python -c \"\nimport platewise as pw\nfor ap in [False,True]:\n  p=pw.read_plate('data/screen_07.pwx',apply_gain=ap); l=pw.read_layout('data/screen_07_layout.csv')\n  print(ap, p.meta, round(pw.zprime(p,l,ddof=1),3))\n\" 2>&1 | tail -3"
+    },
+    "name": "bash",
+    "type": "tool_use"
+   }
+  ]
+ },
+ {
+  "role": "user",
+  "content": [
+   {
+    "type": "tool_result",
+    "tool_use_id": "toolu_012gyKqMPRGmY4NEJbLtyLaW",
+    "content": "QC101-1 high 1.0\n  raw 0.326 0.354\n  mask 0.771 0.801\nQC101-2 high 1.0\n  raw 0.406 0.431\n  mask 0.466 0.537\nQC101-3 low 1.0\n  raw 0.721 0.732\n  mask 0.721 0.732\nQC101-4 high 1.0\n  raw 0.22 0.254\n  mask 0.581 0.637\nFalse {'pwx_version': '2', 'plate_id': 'ZP101', 'reader': 'Lumo-3', 'format': '96', 'gain': '1.5', 'edge_risk': 'high'} 0.147\nTrue {'pwx_version': '2', 'plate_id': 'ZP101', 'reader': 'Lumo-3', 'format': '96', 'gain': '1.5', 'edge_risk': 'high', 'gain_applied': 'yes'} 0.147\n"
+   }
+  ]
+ },
+ {
+  "role": "assistant",
+  "content": [
+   {
+    "signature": "CAQSxgkKEAgkGAI4AUIIdGhpbmtpbmcSDO0W2t3JP5cW/fLXRBoMph3yas4Gu/v6wglsIjBSfsN1Ph5r2nIOF54prlHfkqoTYTpKCjvm5nLO0QF19lwcNkBrs7J0Nw4po7Z7lo4q4wgtgnHjXQCMS7s0cz5oeZ+LzhBpuatACM+c2rhBZ1uCRIOGhb0ZjZEvuwxvZrxrWKIxogWIp3dk3KFxgFTf5bTlxjZZZVumB4G0X1eABd6hsgKzQWdj74n2PTQhUc0FkbbmzyhW6cGyVDeYD6zLDpU33hwnPWVlxO8v2EidqOO4ynJhzYIjB1BMkJkVDrdpUPU9rcbnTJfGrY0Mj74opce0JLKuE5wWI5G5vZ2c+a4jI3sceK8xIR04msccKUaRBsMIS/2PGGuCYcQTIYSU77XYJKN6ZloCaetJaZnwHMBj8hPgt0rJ4q6kS5b5M+wWFIfW0qCaDFkhRgrdi3wBIqx8/hOM2QCECD498yie/fpe/RWhGmOU7mkeiRVeOuPSkgFHd+bkDL4dji/s7eF5TfPahOquAca50s5DnKaHIStW29zBhdTaGNFDOrjAnfk2VKGwYLhEe89dxUACwCPQxcunAsLT3yZrqfPOW07S7YJjwG3pGOD1Vvkplr4AZOivxLjidmBalxpS7atU+nOfOTHKEV/Wx1GeugnOQKdwwAiN1YcCRRHXqRBvgymvTQhNDW0JYVI35HpOaURp/meZ50eqPq7i4kVIdywAQNvY/VwXv4KAudt5VTmGIowKo4H42B7vSW0/07NxYwvODl+NNNOks2kcZeiKHhq5IUY7Fv+D1Qb7BZ8ZT4Lu/juQ6PVKnGZ5LLBbLPpcHDLtINQakrbI0WTSpKiVNcmuvotCKAouVJt492cSg8i+GTCrTIGrsTPrZtXrXZne+QtypHJDShR15jvdZvmroVA6rjqdVNw64sEd5GyKPndWkwijP293Gepm2F9t6CP/T9LuEcQwFWNlCc/iSgu0FGwQWIXocsgWFxSoLIsshe4qCnL1SFKS2CsoLPx52BRugYL6IngC61hWWR+R+ZbOcaoZMHp0W3rDU6M7foXIBDv5XgiMiM6MCFVOp2XKjJbhA5ZR8L9N3InNOTiy40Q6pnl0zWBbLq536vauJ7daBnT8LDbuSIuHaFoW9WmbjRWlh9wS4UEW4uVG5fK4dwVnRb2IdIYU4AHmRuDVoE1Oj3GFnRbKN0wGYHatNuKycTHOoFGZtXpmxrftS9LbWp5tDDFz1EFZOKbCgyba1kaakJSCphItJ0A7g+7VrbqQEmmXxHHUsC3W0m7LyLxjoqT8GVh1ocJOiuh+qvGTrma7KAey8e79xEISOLr7cwDNTZmvL00khwZv+d7uyQQkDZR+55OT6Dk2fqSBQ/m1UWT5G4KsOf35/PaZiRUDtRb0G6hDVh5epArwmp8dUlZ60OPg39FYeWGryaxA5YvRPE1K4tHI4Bi3CVOCQLGWZs/wRv6fNRPW134JQahNP73Qfo20Dud6+ZfMx4cGuoU/sXDJGRvBCDVGyGcqAD2PIYYe3mXsz059/jU3GJvyaq5OkMdfJMYgZWgZFje0fsnfiP5DBfrDy8G5lQYH78nB+w7BGhfPVhpcHrXP2J4joQhYGAE=",
+    "thinking": "",
+    "type": "thinking"
+   },
+   {
+    "id": "toolu_01XEeJpqyZrDshZpn5EqERXN",
+    "caller": {
+     "type": "direct"
+    },
+    "input": {
+     "command": "cd /data/renders/EP085/meta_opt_haiku_e3/train_tasks; python -c \"\nimport platewise as pw\np=pw.read_plate('zprime/data/screen_07.pwx',apply_gain=True); l=pw.read_layout('zprime/data/screen_07_layout.csv')\nprint(round(pw.zprime(p.mask_edges(),l,ddof=1),3), round(pw.zprime(p.mask_edges(),l,ddof=0),3))\nprint(l.conc_unit if hasattr(l,'conc_unit') else '')\np=pw.read_plate('sb/data/window_check.pwx',apply_gain=True); l=pw.read_layout('sb/data/window_check_layout.csv'); print(p.meta)\nq=p.subtract_blank(l); import numpy as np\nprint(q.values(l.wells_of('NEG')).mean()/q.values(l.wells_of('POS')).mean())\nprint(p.mask_edges() is not None)\n\"; cat /data/renders/EP085/meta_opt_haiku_e3/train_tasks/sb/data/window_check_layout.csv | head -5; grep -n \"def \" /data/renders/EP085/meta_opt_haiku_e3/platewise_source/curves.py /data/renders/EP085/meta_opt_haiku_e3/platewise_source/kinetics.py /data/renders/EP085/meta_opt_haiku_e3/platewise_source/quadrant* 2>/dev/null"
+    },
+    "name": "bash",
+    "type": "tool_use"
+   }
+  ]
+ },
+ {
+  "role": "user",
+  "content": [
+   {
+    "type": "tool_result",
+    "tool_use_id": "toolu_01XEeJpqyZrDshZpn5EqERXN",
+    "content": "0.81 0.836\nuM\n{'pwx_version': '2', 'plate_id': 'SB101', 'reader': 'Lumo-3', 'format': '96', 'gain': '1.5', 'edge_risk': 'high', 'gain_applied': 'yes'}\n15.317511746631437\nTrue\n# layout for SB101\n# conc_unit: uM\nwell,role,compound,conc\nA01,BLANK,,\nA02,NEG,,\n/data/renders/EP085/meta_opt_haiku_e3/platewise_source/curves.py:13:def _model(lx, b, t, lic, h):\n/data/renders/EP085/meta_opt_haiku_e3/platewise_source/curves.py:18:def _fit(lx, y):\n/data/renders/EP085/meta_opt_haiku_e3/platewise_source/curves.py:46:    def __init__(self, params, n_used, n_dropped):\n/data/renders/EP085/meta_opt_haiku_e3/platewise_source/curves.py:51:    def ic50(self):\n/data/renders/EP085/meta_opt_haiku_e3/platewise_source/curves.py:55:    def __repr__(self):\n/data/renders/EP085/meta_opt_haiku_e3/platewise_source/curves.py:59:def fit_curve(points, drop_outliers=False, k=3.5):\n/data/renders/EP085/meta_opt_haiku_e3/platewise_source/curves.py:77:def fit_ic50(conc, response, drop_outliers=False, k=3.5):\n/data/renders/EP085/meta_opt_haiku_e3/platewise_source/kinetics.py:6:def initial_rate(plate, well, window=None, per=\"s\"):\n/data/renders/EP085/meta_opt_haiku_e3/platewise_source/kinetics.py:18:def rates(plate, layout=None, window=None, per=\"s\"):\n/data/renders/EP085/meta_opt_haiku_e3/platewise_source/kinetics.py:24:def auc(plate, well):\n"
+   }
+  ]
+ },
+ {
+  "role": "assistant",
+  "content": [
+   {
+    "signature": "CAQSkgcKEAgkGAI4AUIIdGhpbmtpbmcSDByXlRdwe6WlHD8XYBoMPDBKwNWTWhFiYeHQIjBybRKMAJHEG/zpjamMKGDHNqL+O0UyrpRknV3LlVRYsYha+IlfqUeWCEqTd5eHUPIqrwYqKmh4emhyjGwNTgXy1DRSQP/hCRUcCgQIaO9oaNsw8VCWF/Tt7foFIDM7dwHzeNYfmCLquLQVE5wMBxiSygJzemo7VikASfSPKC1f1TmGaa7rwg5p4r+KOM9XS09GntYEklibMm+2hG9vsq0XL2KUaNHRFtA/zCR304VxFIa4his5eJXAogn8EoDtX1mu9S/aF5+ZI6O+Fvn6waQ67DKjdlzDBEbkn0m9fwF9dOERHSOXl/eMgg0ckLMZohKzEELTNO4msHMYnFDtk3anzntQLWHkykwOiaoRDRIe2nx1uboSswP5bz6bRylImHZXUOuM31gJg5T5trE/Mfah0am2zu0h/eDvd4KkxCj7yD4EH+0WsAyG4ZI0K3aqB41Kp5gQ12vzLqF4rcvECYzysR0R/mkLog2f1rmtuk+VnCgdDvkXDEfdgt3d/jm0mUBxaNKBoHth0It1BSCPm+BL2H5Nk8MxIEnxDzIC/yxGyp8/vpYO9MZ9lX9tNowcUiGaGYK2X3HPyryewnNwclWiYntq1vZwVHGq2Mncla28wBtO2vn80qOPodyWcgsId449j2OhgYseP72lxNyZ2Ct4jsegYSQfxgewO7eKGjQqhTpwa52HciJTo3+JWreKAjKGS0reuxU/LwqxD3Nf9e96gHIxfnhMYjfVX73RQkYokAOaPApzDwOp8b2ekMPLT98lUGUH+yFSIkc6eVmvD8bjinDCx/VMC+/MnULdnipbVx8GUA20IAWU7FW8kuZFHJVPU1IXvJZVg02cHaR7au4tDN3SodQkbIubAcLA2hjvEaUjLgXtXk8KnRDUTWa1xtRjKaj5dsPeVd8W/MAvWfern3HjY73qAJJjhXTWbLCz//i/4cpXpn9VT2GlyqxNLvZVuy+sesMyyAJg08d9Tg/yX4f0wnJUyUOB5vGjv0+aZ+ra7tzhvZf3/b04XY/ibYljLMg5Ardu8e/7wx1peXt0G3iKAOLUK867YvXOkD1I40A7v7ewCYO29FN1t4YOqSXXBgtPI9n4QKSz8lR8Enarnr28wmjWW0C/yvQjV+WQJXyehA/FQVDqKHAdo5XwgXqYlxgB",
+    "thinking": "",
+    "type": "thinking"
+   },
+   {
+    "id": "toolu_01PUCJeATk5ZVBmxWxdDGFom",
+    "caller": {
+     "type": "direct"
+    },
+    "input": {
+     "command": "cd /data/renders/EP085/meta_opt_haiku_e3/train_tasks; python -c \"\nimport platewise as pw\np=pw.read_plate('sb/data/window_check.pwx',apply_gain=True); l=pw.read_layout('sb/data/window_check_layout.csv')\nfor q0 in [p, p.mask_edges()]:\n  q=q0.subtract_blank(l)\n  n=q.values(l.wells_of('NEG')); s=q.values(l.wells_of('POS'))\n  print(n.mean()/s.mean(), __import__('numpy').nanmean(n)/__import__('numpy').nanmean(s), __import__('numpy').nanmedian(n)/__import__('numpy').nanmedian(s))\n\"; sed -n 1,30p /data/renders/EP085/meta_opt_haiku_e3/platewise_source/kinetics.py; sed -n 59,90p /data/renders/EP085/meta_opt_haiku_e3/platewise_source/curves.py; sed -n 1,30p /data/renders/EP085/meta_opt_haiku_e3/platewise_source/hits.py"
+    },
+    "name": "bash",
+    "type": "tool_use"
+   }
+  ]
+ },
+ {
+  "role": "user",
+  "content": [
+   {
+    "type": "tool_result",
+    "tool_use_id": "toolu_01PUCJeATk5ZVBmxWxdDGFom",
+    "content": "15.317511746631437 15.317511746631437 15.991879939099544\n14.87610500336549 14.87610500336549 14.887981961668546\n\"\"\"Kinetic reads (plates with several timepoints; file times are in seconds).\"\"\"\nimport numpy as np\nfrom .plate import well_index\n\n\ndef initial_rate(plate, well, window=None, per=\"s\"):\n    \"\"\"Least-squares slope of signal vs time for one well.\n\n    window : number of leading timepoints to use (default: all timepoints).\n    per : 's' (default) or 'min' for the time unit of the slope.\n    \"\"\"\n    n = len(plate.times) if window is None else int(window)\n    r, c = well_index(well)\n    t = plate.times[:n] / (60.0 if per == \"min\" else 1.0)\n    return float(np.polyfit(t, plate.data[:n, r, c], 1)[0])\n\n\ndef rates(plate, layout=None, window=None, per=\"s\"):\n    \"\"\"{well: initial_rate} for every well (or every SAMPLE well when a layout is given).\"\"\"\n    wells = [r[\"well\"] for r in layout.samples()] if layout is not None else plate.wells()\n    return {w: initial_rate(plate, w, window, per) for w in wells}\n\n\ndef auc(plate, well):\n    \"\"\"Area under the signal curve (trapezoid, signal x seconds).\"\"\"\n    r, c = well_index(well)\n    return float(np.trapezoid(plate.data[:, r, c], plate.times))\ndef fit_curve(points, drop_outliers=False, k=3.5):\n    \"\"\"points: iterable of (conc, response). Returns Fit.\"\"\"\n    pts = np.array([(c, y) for c, y in points if c and c > 0 and not np.isnan(y)], float)\n    lx, y = np.log10(pts[:, 0]), pts[:, 1]\n    p = _fit(lx, y)\n    dropped = 0\n    if drop_outliers:\n        res = y - _model(lx, *p)\n        med = np.median(res)\n        mad = 1.4826 * np.median(np.abs(res - med))\n        keep = np.abs(res - med) <= k * mad if mad > 0 else np.ones(len(y), bool)\n        dropped = int((~keep).sum())\n        if dropped:\n            lx, y = lx[keep], y[keep]\n            p = _fit(lx, y)\n    return Fit(p, len(y), dropped)\n\n\ndef fit_ic50(conc, response, drop_outliers=False, k=3.5):\n    \"\"\"Fit a 4PL curve to arrays of concentrations and responses (% inhibition). Returns Fit (use .ic50).\"\"\"\n    return fit_curve(zip(conc, response), drop_outliers=drop_outliers, k=k)\n\"\"\"Hit calling.\"\"\"\nimport numpy as np\nfrom .stats import percent_inhibition\n\n\ndef call_hits(plate, layout, conc, threshold=50.0, aggregate=\"mean\", center=\"mean\"):\n    \"\"\"Compounds whose aggregated % inhibition at concentration `conc` (layout units) is >= threshold.\n\n    aggregate : how replicate wells are combined, 'mean' (default), 'median', 'min' or 'max'.\n    Returns a sorted list of compound ids.\"\"\"\n    f = {\"mean\": np.mean, \"median\": np.median, \"min\": np.min, \"max\": np.max}[aggregate]\n    inh = percent_inhibition(plate, layout, center=center)\n    out = []\n    for cmp_ in layout.compounds():\n        v = [d[\"inhibition\"] for d in inh if d[\"compound\"] == cmp_ and abs(d[\"conc\"] - conc) <= 1e-6 * abs(conc)]\n        if v and f(v) >= threshold:\n            out.append(cmp_)\n    return sorted(out)\n"
+   }
+  ]
+ },
+ {
+  "role": "assistant",
+  "content": [
+   {
+    "signature": "CAQS1wkKEAgkGAI4AUIIdGhpbmtpbmcSDG7iz9gsE46K9xoFlBoMupwSO0nQjwc+d/GeIjBFobffieieaiyNQJCLNovpNw3+JVY/JPFkZX9xGRDYHpmbdfaFRwOn+ikNwQ8LBlAq9AhH3g8+qVTUk7PiaJwTGh3OL45mLArZffr1QfA3Ft3XGx/SDmPJik48oWNbHXb4tnRaHsX4t+W3bvD158tHGdTtOP9nr5wtQ13kZA5Q6K9O9jGLWwmWeXv63nUsdqN+8B432oUbGOr2lxen+PgYa5kU+Yqox+FyLaUOqBlvk8kgaYZjWAeltXRXv5mTNptkazdxmQB5QfQZ26SGLbXQVB++TSctWppjsg11gl9yWrkW72E62H/42b31DIwxQHuiFief9PrbQmRdz2+lrgyxvYVd9XHckMPQHCfdLS1OJySTpgMbZZWecRZ09984ON2/mh9Oct8XsA2NLZckHWwd0Lc4w8SfGYES3E3i2bPxP/quDVUxaH5AtYa0wHsrqje5hDQz2oT87hlcWc0RjjdwJx1t02qzE3YfvIFXD7E9tAZwQ4TouetSovokFJ4DbtNe10PxHxjiCBearabWp46gdbKqRmIE+aZNsnUAjHpf/UY7Gn+oeQbtnw5HMkdr8tzRjY6DHB+5iOdL5+7246g5Dd4hBdDs3tc8KYfuIvpOl9K8YZE8FIIt8JZ7YhHeVOV3veSm951vhav3eei/Ki/9QbruJzaiT3Pp+cPTRp1ONMUV8R4bKBI4eLCkxT1E49F6XofwAmogJlDv7CXei0RkV2CapfQkDj3p7ZfJS8Zzw5CJJlZ4OMkLq8TCGhbUXLXV75vh6bRAKJmno83HuMXe4Ukr7yPUKp/AUSo01EIH34Lkm6uteJedKFxTcEZlVhY7whmzHWoOSwOVO4x6dQmWDgMClhKhYMu/GOXQOSjv7+F24kTy39RFSCCDkmBFO42J4d+3mD4UFPVh/fIJcSz4AiFj7n2qWP7OdqXZsWr3ZeW59/T0TxjEtKuUwXYphiOyy6vMy/gtw66lm506jcn3i+LU5FKUsmLhBrj+AY3/qnCO7HtuLMF/uShHb933fq1xO7DwNZArtEmeEN6wIR0E5B+k685kM/gt4WQRvo2nGqd+TLqyqwenY/b6eYhNX6dOcQZvXkCn+Pl4F1E+wLn4RMdv5UN6g4Ye4/YujOnCaL7+4YJtUbNdrDsMnA9y12jVfDV8X+xqpY8OtERtIREoaro2rvzPQWlyPf4KzyqW/lZ2sa7yW3kd88qa9OCt6u4GMjoi4liquI27zZbL80d7nrK32S5e3Ja5rwtlt/CR7qeQEBgDv0ZJc2uBkQCbzsMomF2y6ex5dayJdVkYKXVSeMVIeOJZEAEh7C+TGEGINyKz6jC0Bbe2EaGcPZVNcxzuYd+X+r3NDU+bSQAMwzk2JBcBwlOex4RJ4uHOuxEMKEDEnUVv4Wc1W3ahWpWZ3LbC9yHd330OfSjAKiJ1esq/yylLbZuY4b74c8fY+prgwUYB+KQmI7nQTG2ZGm5SS1oTc3agegDpefHhD8CyaEoy7v8V6+F+Anc0pUs//8iystcnLckp2tFMpXfVRoCdHLBVVtY2rskdsAHbZ4+Bs7C6gT35hf6ck0DgfmUCKpZlqaogHMwgWQcYAQ==",
+    "thinking": "",
+    "type": "thinking"
+   },
+   {
+    "id": "toolu_018AdGVQJ8nqWjewhhPVaK6f",
+    "caller": {
+     "type": "direct"
+    },
+    "input": {
+     "command": "cd /data/renders/EP085/meta_opt_haiku_e3/train_tasks; python -c \"\nimport platewise as pw, platewise.kinetics as kin\np=pw.read_plate('kinetic/data/kinetic_read.pwx',apply_gain=True); l=pw.read_layout('kinetic/data/kinetic_read_layout.csv')\nprint(p.meta, len(p.times))\nw=int(p.meta['linear_window'])\nfor name,q in [('raw',p),('blank',p.subtract_blank(l))]:\n  print(name, kin.initial_rate(q,'F04',window=w,per='min'), kin.initial_rate(q,'F04',per='min'))\n\" 2>&1|tail -4; python -c \"\nimport platewise as pw\np=pw.read_plate('hits/data/primary.pwx',apply_gain=True); l=pw.read_layout('hits/data/primary_layout.csv'); print(p.meta, l.conc_unit)\nfor m in [0,1]:\n  q=p.mask_edges() if (m and p.meta.get('edge_risk','').lower()=='high') else p\n  print(m, len(pw.call_hits(q,l,10.0,threshold=50,center='median')), len(pw.call_hits(q,l,10.0,threshold=50,center='mean')))\np=pw.read_plate('ic50/data/dose_response.pwx',apply_gain=True); l=pw.read_layout('ic50/data/dose_response_layout.csv'); print(p.meta,l.conc_unit)\nfor m in [0,1]:\n  q=p.mask_edges() if (m and p.meta.get('edge_risk','').lower()=='high') else p\n  inh=pw.percent_inhibition(q,l,center='median'); cm=set(d['compound'] for d in inh)\n  for c in cm:\n    if 'CMP-27C' in str(c):\n      pts=[(d['conc'],d['inhibition']) for d in inh if d['compound']==c]\n      print(m, pw.fit_curve(pts,drop_outliers=True).ic50, pw.fit_curve(pts).ic50)\n\" 2>&1 | tail -12"
+    },
+    "name": "bash",
+    "type": "tool_use"
+   }
+  ]
+ },
+ {
+  "role": "user",
+  "content": [
+   {
+    "type": "tool_result",
+    "tool_use_id": "toolu_018AdGVQJ8nqWjewhhPVaK6f",
+    "content": "{'pwx_version': '2', 'plate_id': 'KN101', 'reader': 'Lumo-3', 'format': '96', 'gain': '1.5', 'edge_risk': 'high', 'linear_window': '5', 'gain_applied': 'yes'} 11\nraw 899.8666666666668 721.230303030303\nblank 873.5416666666667 694.9515151515151\n{'pwx_version': '2', 'plate_id': 'HT101', 'reader': 'Lumo-3', 'format': '96', 'gain': '2.5', 'edge_risk': 'high', 'gain_applied': 'yes'} uM\n0 8 8\n1 6 6\n{'pwx_version': '2', 'plate_id': 'DR101', 'reader': 'Lumo-3', 'format': '96', 'gain': '2.5', 'edge_risk': 'high', 'gain_applied': 'yes'} nM\n0 46.32737627892965 58.27059243181462\n1 46.32737616293077 58.27059245911839\n"
+   }
+  ]
+ },
+ {
+  "role": "assistant",
+  "content": [
+   {
+    "signature": "CAQSrAkKEAgkGAI4AUIIdGhpbmtpbmcSDDIaLmr9tsj3sZRZhhoMSGbpP6qrIvmqXxYcIjA6Lp7Q0fxPFS90y0iJw5XQa+sN9G7tbW72CGYCqFVBqHIdkSfMgpUSuOX9Pw9cp78qyQjN3gC9VDDQVOngPpo/AOoj5SjXAbA+vKaQFmBjE9lKPMZWKI2XWOMQHkxjfTA9Ly6yOMMUqqNfawhJlDlcJOgoZMYfOdzpHF2vh0RdNh4dd3aB9ZBMXvbYdlo+x5mtpZ7IOKpdZAlpDDraAgTmAqzFWslc11bzPo13jfTAfTJmEq8NiXK4zPblyyViSnrbTeFmnUn8eyIlRH2agU10nyZLfOX6VsavPV89RmdOqaNznipWH5lkV0b5j++loAEBCTU3NeRFnKHmUHUQz7/WZAaifk0HaTBOFMzx3eqK4dqLwD20TCK8BLY6RkPooHx+xNySSzBnbaYQCwz+wZRVJxpWO+goyUy18F6oe3zFMfigZGrixBZsVgkt9VcHQNa+26CE0ooHGKYeUzj7Cor80dzSIC2uKMO6BSoAVPi3TQYm0eUAcWT79M+ObJsA0BShVjlCeFkLtYkS1gMAB7C2s5jBrtD0OnGJoipAVCXvvzMujZY67AzNEko5Un1xkejNBBnBcYCbpXXMl+fL8OixIPGG3H4wPOQEtvhm9tO+piBztqwwn/apSTQ+WUZLuqmuFfSBVulcWkHh6nxuhqVHwnynZ6GDFqW2msDfnygL+noN9OIH5zK62upL9ET33XtbQ6bWpMuq82sVZlnQQ2sNGPeeyzmxTr1ez7SeGKIesfnCGEB3Zb8gcr+tt0farTZrycUFB7WAojutC+2TMifdJPi1Qq81aGFOQ2PgJ6efYIGQum0uNvuwOTAeyjF0GZ9tShGedWWOv+RTX4zckJ0C+xKbSgxInXJ/QD5U2ioMUDTivwot9UYMpw/Jx8uD1XnS1KSpK7RQj4oCN1YxIVGgO0U8l5IJfpgNAwQuw2bFJqzjF9gqATr2ZRxVBfYQeg9EtRlcL0847xWjxOFiftNYkNPoHeQqTsXGkpDO20wirE8Zt1jjdU2OLuOzcYz6SD+/MeCHBkYUySGvrsYx/X+n/VmlnIgXmUWuW5jR5slnR2pbYIktNDMNnGhey1wB2039hGiTeuUggTVREj8mswnMQBLlZc9djf34EoItRJRSN/5Csdu3H//G1vEOaLRl22XFqywqzdfPDMoWhu1P4OHVcNl3jGmyczp2CAMIJdHYVShDciOzSw0icnx9vkrzFdkk2L4XiOtadJIxSDK9dTUoQTmVT0jJ/DoHbXNG6L0SwKv0QYbnLvDCMXWhrq7aMHSlhIgma3fe1CN1klSpkEjtaqJG1eEzA9tbDuzXjfgo0Z84UMNOqavbseDtIePsWJYnGkb4gcB4BI2h0g6pB3d8rvWCpbEF/8POHrROAk8c8orXfZKMOmrQtehrFH+DLWulgf0jNVCW2m/XvE6qy0Z2TSQ2bRhipWzDL+XGNnVT+equCjgOJPo5IMU8NNXmTTwlhTjqtuNMgefM7MZ5HSmvWI6zy6+OvE31AMg80Lggnoh5zZStNEEbDjyKuxgB",
+    "thinking": "",
+    "type": "thinking"
+   },
+   {
+    "id": "toolu_01TW2MnVhgaGeKQDMfqa3fNx",
+    "caller": {
+     "type": "direct"
+    },
+    "input": {
+     "command": "cd /data/renders/EP085/meta_opt_haiku_e3/train_tasks; python -c \"\nimport platewise as pw\np=pw.read_plate('quadrant/data/stamp384.pwx',apply_gain=True); l=pw.read_layout('quadrant/data/source96_layout.csv'); print(p.meta)\nfor s in ['interleaved','block']:\n  for m in [0,1]:\n    q=p.quadrant(3,scheme=s)\n    if m and q.meta.get('edge_risk','').lower()=='high': q=q.mask_edges()\n    print(s,m, round(pw.zprime(q,l,ddof=1),3))\np=pw.read_plate('percent/data/assay_b.pwx',apply_gain=True); l=pw.read_layout('percent/data/assay_b_layout.csv'); print(p.meta)\nfor m in [0,1]:\n  q=p.mask_edges() if (m and p.meta.get('edge_risk','').lower()=='high') else p\n  r=[d for d in pw.percent_inhibition(q,l,center='median') if d['well']=='C07']; print(m, r)\n\" 2>&1 | tail -12"
+    },
+    "name": "bash",
+    "type": "tool_use"
+   }
+  ]
+ },
+ {
+  "role": "user",
+  "content": [
+   {
+    "type": "tool_result",
+    "tool_use_id": "toolu_01TW2MnVhgaGeKQDMfqa3fNx",
+    "content": "{'pwx_version': '2', 'plate_id': 'QD101', 'reader': 'Lumo-3', 'format': '384', 'gain': '1.5', 'edge_risk': 'low', 'gain_applied': 'yes'}\ninterleaved 0 0.622\ninterleaved 1 0.622\nblock 0 -12.505\nblock 1 -12.505\n{'pwx_version': '2', 'plate_id': 'PI101', 'reader': 'Lumo-3', 'format': '96', 'gain': '1.5', 'edge_risk': 'high', 'gain_applied': 'yes'}\n0 [{'well': 'C07', 'compound': 'CMP-13B', 'conc': 0.37037, 'inhibition': 32.825383786004004}]\n1 [{'well': 'C07', 'compound': 'CMP-13B', 'conc': 0.37037, 'inhibition': 14.907098588352495}]\n"
+   }
+  ]
+ },
+ {
+  "role": "assistant",
+  "content": [
+   {
+    "signature": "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",
+    "thinking": "",
+    "type": "thinking"
+   },
+   {
+    "id": "toolu_018UCpcHR9wQVJc95HvACRzc",
+    "caller": {
+     "type": "direct"
+    },
+    "input": {
+     "content": "---\nname: platewise-lab\ndescription: Load this skill for any plate-reader assay question involving the platewise package or .pwx plate files with layout CSVs (Z' factor, signal-to-background, percent inhibition, IC50/dose-response, kinetic initial rates, hit counts, plate QC pass/fail, 384-well quadrant stamps). It gives this lab's required conventions (edge masking, gain, ddof, median controls, QC threshold) that differ from package defaults.\n---\n\n# platewise-lab: analysing this lab's plate-reader assays\n\nUse the recipes below instead of package defaults. They reproduce the lab's reference answers. Run the recipe for the question type, report the requested number at the requested precision, and stop. If a question does not match any recipe, check the function signature with `help(pw.<name>)` before guessing.\n\n## Step 0: load every plate the same way\n\n```python\nimport platewise as pw, numpy as np\np = pw.read_plate(path, apply_gain=True)     # ALWAYS apply the header gain (idempotent; meta gets gain_applied)\nl = pw.read_layout(layout_csv)               # l.conc_unit = layout concentration unit (nM, uM, ...). Check it.\nif p.meta.get(\"edge_risk\", \"\").lower() == \"high\":\n    p = p.mask_edges()                       # outer ring of wells -> NaN\n# edge_risk is per plate: read the header of EACH plate. low -> do NOT mask.\n```\n\nMasked wells are NaN and are skipped by platewise functions. Read single wells with `p.value(well)`, several with `p.values(wells)`.\n\nEdge masking is decisive on high-edge_risk plates. Checked on this lab's data:\n- S/B: raw 15.32 vs masked 14.88 (expected 14.88).\n- Percent inhibition, well C07: raw 32.8 vs masked 14.9 (expected 14.9).\n- Z' on a high-edge plate: raw 0.147 vs masked 0.81 (expected 0.81).\nAlways apply the mask when the header says high. Never apply it when the header says low.\n\n## Recipes by question type\n\n**Z' factor** (sample SD, ddof=1; the package default ddof=0 is wrong for this lab):\n`pw.zprime(p, l, ddof=1)` on the loaded (masked if high) plate. Report 3 decimals.\n\n**Signal-to-background (S/B)**: blank-subtract, then ratio of means:\n```python\nq = p.subtract_blank(l)                      # per-timepoint mean of BLANK wells\nneg = q.values(l.wells_of(\"NEG\")); pos = q.values(l.wells_of(\"POS\"))\nsb = np.nanmean(neg) / np.nanmean(pos)       # mean-based, not median\n```\n\n**Percent inhibition** (median controls, on the masked plate if high):\n`pw.percent_inhibition(p, l, center=\"median\")` returns a list of dicts (well, compound, conc, inhibition) for SAMPLE wells. Blank subtraction does not change percent inhibition. Pick the entry for the requested well.\n\n**IC50 / dose-response** (4PL, outlier dropping on, each replicate fitted as its own point):\n```python\ninh = pw.percent_inhibition(p, l, center=\"median\")\npts = [(d[\"conc\"], d[\"inhibition\"]) for d in inh if d[\"compound\"] == cmpd]\nf = pw.fit_curve(pts, drop_outliers=True)    # drop_outliers=True is required\nic50 = f.ic50                                # in the layout's conc_unit\n```\nConvert to the question's unit. nM to \u00b5M: divide by 1000. Round as requested. Example check: 46.3 nM gives 0.0463 \u00b5M.\n\n**Kinetic initial rate** (slope per minute over the header window, blank-subtracted):\n```python\nimport platewise.kinetics as kin\np = pw.read_plate(path, apply_gain=True)\nif p.meta.get(\"edge_risk\", \"\").lower() == \"high\": p = p.mask_edges()   # check for masking too\nq = p.subtract_blank(l)                      # per-timepoint blank subtraction (the blank drifts)\nw = int(p.meta[\"linear_window\"])             # header value; use it, NOT all timepoints\nrate = kin.initial_rate(q, well, window=w, per=\"min\")\n```\nUsing all timepoints, skipping the blank, or skipping the gain gives a wrong rate. Confirm that `linear_window` is in the header before using it. Expected precision is about 0.5% (checked: 873.5 vs reference 873.7).\n\n**Hit calling** (% inhibition at a concentration; threshold 50 unless the question says otherwise):\n```python\nhits = pw.call_hits(p, l, conc, threshold=50, center=\"median\")   # p masked if high edge_risk\nn = len(hits)\n```\n`conc` is in layout units. For 10 \u00b5M on a \u00b5M layout, pass 10.0. For a nM layout, pass 10000.0. Count the returned list. Use `aggregate=\"mean\"` (default) over replicate wells.\n\n**Plate QC** (which plates fail assay QC):\nFor each plate, load it with the rules above (mask if high), then compute `pw.zprime(p, l, ddof=1)`. A plate FAILS if Z' < 0.5. This is the lab's threshold; the package default z_min=0.4 is wrong. Do not use the package `qc_check` defaults. Report the header `plate_id` values (not file names), comma-separated, or \"none\".\nChecked on the training set: with masking and ddof=1, only the plate with Z' 0.466 fails; the others are 0.771 and 0.581 (pass) and 0.721 (low edge, pass).\n\n**384-well quadrant stamp** (4-head pipettor, interleaved):\n```python\nq3 = p.quadrant(3, scheme=\"interleaved\")     # also 1, 2, 4\nz = pw.zprime(q3, l_source, ddof=1)          # l_source = the 96-well source layout\n```\nThe default scheme=\"block\" is wrong. It gives a nonsensical negative Z' (-12.5). Quadrant stamps are normally edge_risk low, so do not mask. Check the header and mask only if it says high.\n\n## Checks before you answer\n- Did you apply the gain and the edge mask for this plate (per its own header)?\n- Are ddof, median/mean choice, blank subtraction, and outlier dropping right for this question type?\n- Is the layout concentration unit converted to the question's unit?\n- Is the rounding the one requested (decimals, significant figures, or integer)?\n- If Z' is negative or wildly off, you most likely used block quadrants or forgot to mask edges.\n\n## Submitting the answer\nSubmit only the plain value: the number at the requested decimals or significant figures, a single integer for counts, or comma-separated plate IDs (or \"none\") for QC. Do NOT include XML/markup tags, brackets, or extra text. One run failed only because its submitted value contained stray markup (`QC101-2</answer></invoke>`) even though the analysis was right. Pass a clean string.\n\n## Common mistakes seen\n- Not masking edges on high-edge_risk plates (Z', S/B, hits, percent, and QC all change).\n- Masking low-edge_risk plates.\n- Using ddof=0 for Z' or quadrant Z'.\n- Using mean controls for percent inhibition or IC50 instead of median.\n- Ignoring the header gain, the header linear_window, or the layout conc_unit.\n- Forgetting outlier dropping in the IC50 fit, or fitting the mean of replicates instead of each replicate.\n- Using the block quadrant scheme for 384-well stamps.\n- Using the QC threshold 0.4 (package default) instead of Z' < 0.5.\n- Submitting the answer with markup or extra text around it.\n"
+    },
+    "name": "write_skill",
+    "type": "tool_use"
+   }
+  ]
+ },
+ {
+  "role": "user",
+  "content": [
+   {
+    "type": "tool_result",
+    "tool_use_id": "toolu_018UCpcHR9wQVJc95HvACRzc",
+    "content": "Written."
+   }
+  ]
+ },
+ {
+  "role": "assistant",
+  "content": [
+   {
+    "id": "toolu_01FxrnDpZJ5deqkRBtDCnrQE",
+    "caller": {
+     "type": "direct"
+    },
+    "input": {},
+    "name": "finish",
+    "type": "tool_use"
+   }
+  ]
+ },
+ {
+  "role": "user",
+  "content": [
+   {
+    "type": "tool_result",
+    "tool_use_id": "toolu_01FxrnDpZJ5deqkRBtDCnrQE",
+    "content": "ok"
+   }
+  ]
+ }
+]
