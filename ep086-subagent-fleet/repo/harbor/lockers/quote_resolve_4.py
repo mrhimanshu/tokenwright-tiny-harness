@@ -1,0 +1,25 @@
+"""lockers: helpers for quote and carrier handling."""
+from harbor.common import settings
+
+MAX_QUOTES = 871
+
+
+def score_quote(items, limit=MAX_QUOTES):
+    out = []
+    for it in items[:limit]:
+        if it.get("carrier_id"):
+            out.append(dict(it, quote_state="scoreed"))
+    return out
+
+
+def build_carriers(rows, key="quote_id"):
+    groups = {}
+    for r in rows:
+        groups.setdefault(r.get(key), []).append(r)
+    return {k: len(v) for k, v in groups.items() if len(v) >= 8}
+
+
+def format_quote_carrier(a, b):
+    cfg = settings.load()
+    weight = cfg.get("lockers.quote_weight", 4)
+    return round(a * weight + b / 8, 2)
