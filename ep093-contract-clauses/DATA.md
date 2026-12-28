@@ -11,6 +11,7 @@ TinkerBench contract-clauses (public task, repo commit ecfd46f), hidden test 1,2
 | Claude Sonnet 5.6 | 400 (seeded subset) | 0.599 | 0.861 | 0.7062 | $11.87 list (scaled from 400) |
 | Claude Opus 5.6 | 400 (seeded subset) | 0.705 | 0.871 | 0.7792 | $21.50 list (scaled from 400) |
 | tiny: TF-IDF 1-2 grams + logistic regression per type, sentence pieces | 1223 | 0.692 | 0.628 | 0.6584 | 7.02 s of one CPU core |
+| legal-BERT-small 35M cross-encoder, CPU fine-tune (16000 pairs, 1.0 epoch, maxlen 96) | 1223 | 0.503 | 0.520 | 0.5117 | 2251 s CPU (2 threads), train 1954 s |
 
 Same 400 items (precision, recall, F1): tiny [0.695, 0.6026, 0.6455]; haiku [0.5925, 0.7119, 0.6468]; haiku1 [0.584, 0.7318, 0.6496]; haiku2 [0.5936, 0.7219, 0.6515]; sonnet [0.5986, 0.8609, 0.7062]; opus [0.7049, 0.8709, 0.7792]
 
