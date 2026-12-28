@@ -38,7 +38,7 @@ Tier 1 local models "at zero marginal cost", Tier 2 flash-level models, and Tier
   - Cascade API cost $0.0072 vs Haiku alone $0.0241 (saves $0.0169, 1.7 cents) vs Opus alone $0.568. Cascade wall time 14,461 s (local 4.0 h) vs Haiku alone 289 s.
 - Escalated (failed its own examples), 14:
   - group_anagrams x3: function named group_anagram_words (code itself fine; tests can't call it).
-  - business_days x3: "1 business day before Sunday 27 Dec 2026" -> 2026-12-26 (a Saturday); right: 2026-12-25.
+  - business_days x3 (0/3 right): r0: "1 business day before Sunday 27 Dec 2026" -> 2026-12-26 (a Saturday; right: Fri 2026-12-25), and the visible example (24 Dec + 1 with 25 Dec a holiday) -> 2026-12-25 (the holiday). r1/r2: same inputs -> Thu 2026-12-24 and Tue 2026-12-29 (right: Mon 2026-12-28).
   - eval_expr x3: "-(2+3)*2" SyntaxError (r0), an f-string syntax error in its own demo code at import (r1), "--4" (r2).
   - caesar x2: caesar("Mixed 123", 13) -> "Zikeq 123" (right: "Zvkrq 123").
   - csv_line x2: 'a"b,c' raised ValueError (quote inside an unquoted field is a normal character) (r0); '"he said ""hi"""' (r2).
