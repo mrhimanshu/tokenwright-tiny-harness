@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tip Calculator</title>
+<script>
+  // Set the theme before the page is drawn to avoid a flash of the wrong colors
+  (function () {
+    var theme = null;
+    try { theme = localStorage.getItem('tipcalc-theme'); } catch (e) {}
+    if (theme !== 'light' && theme !== 'dark') {
+      theme = window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    }
+    document.documentElement.setAttribute('data-theme', theme);
+  })();
+</script>
+<style>
+  :root { color-scheme: light; --bg:#f2f4f7; --card:#fff; --text:#17202a; --muted:#5d6875; --line:#c9d0d8; --accent:#0b7a5a; }
+  :root[data-theme="dark"] { color-scheme: dark; --bg:#101418; --card:#1b2127; --text:#eef1f4; --muted:#a3adb8; --line:#3a444f; --accent:#0e8a66; }
+  * { box-sizing: border-box; }
+  body { margin:0; padding:16px; background:var(--bg); color:var(--text); font-family:system-ui,-apple-system,sans-serif; }
+  main { max-width:420px; margin:0 auto; background:var(--card); padding:20px; border-radius:16px; }
+  header { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:16px; }
+  h1 { margin:0; font-size:1.5rem; }
+  label { display:block; margin:14px 0 6px; font-weight:600; }
+  input { width:100%; padding:12px; font-size:1.25rem; border:1px solid var(--line); border-radius:10px; background:transparent; color:inherit; }
+  input[aria-invalid="true"] { border-color:#d33; border-width:2px; }
+  .presets { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin-top:8px; }
+  button { padding:11px 0; font-size:1rem; border:1px solid var(--line); border-radius:10px; background:transparent; color:inherit; touch-action:manipulation; }
+  button[aria-pressed="true"] { background:var(--accent); border-color:var(--accent); color:#fff; }
+  #theme { padding:10px 14px; }
+  .result { margin-top:20px; padding:16px; border-radius:12px; background:var(--accent); color:#fff; text-align:center; }
+  .result output { display:block; font-size:2.75rem; font-weight:700; overflow-wrap:anywhere; }
+  #details { min-height:2.6em; margin:10px 0 0; text-align:center; color:var(--muted); line-height:1.3; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Tip Calculator</h1>
+    <button type="button" id="theme" data-testid="theme">Dark mode</button>
+  </header>
+
+  <label for="bill">Bill amount</label>
+  <input id="bill" data-testid="bill" type="text" inputmode="decimal" autocomplete="off" placeholder="0.00">
+
+  <label for="tip">Tip percent</label>
+  <input id="tip" data-testid="tip" type="text" inputmode="decimal" autocomplete="off" value="20">
+  <div class="presets">
+    <button type="button" data-testid="tip-10" data-tip="10">10%</button>
+    <button type="button" data-testid="tip-15" data-tip="15">15%</button>
+    <button type="button" data-testid="tip-20" data-tip="20">20%</button>
+  </div>
+
+  <label for="people">Number of people</label>
+  <input id="people" data-testid="people" type="text" inputmode="numeric" autocomplete="off" value="2">
+
+  <div class="result">
+    <span>Each person pays</span>
+    <output data-testid="each" for="bill tip people">—</output>
+  </div>
+  <p id="details" aria-live="polite"></p>
+</main>
+
+<script>
+(function () {
+  var bill = document.getElementById('bill');
+  var tip = document.getElementById('tip');
+  var people = document.getElementById('people');
+  var each = document.querySelector('[data-testid="each"]');
+  var details = document.getElementById('details');
+  var buttons = document.querySelectorAll('[data-tip]');
+  var themeButton = document.getElementById('theme');
+  var root = document.documentElement;
+
+  // The button label names the mode you will switch to
+  function labelTheme() {
+    themeButton.textContent = root.getAttribute('data-theme') === 'dark' ? 'Light mode' : 'Dark mode';
+  }
+
+  themeButton.addEventListener('click', function () {
+    var next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+    root.setAttribute('data-theme', next);
+    try { localStorage.setItem('tipcalc-theme', next); } catch (e) {}
+    labelTheme();
+  });
+
+  labelTheme();
+
+  // Accepts "12.50", "12,50" and "1,250.00"
+  function parse(input) {
+    var s = input.value.trim();
+    if (/^\d{1,3}(,\d{3})+(\.\d*)?$/.test(s)) s = s.replace(/,/g, '');
+    else s = s.replace(',', '.');
+    return /^(\d+(\.\d*)?|\.\d+)$/.test(s) ? Number(s) : NaN;
+  }
+
+  function money(cents) {
+    return (cents / 100).toFixed(2);
+  }
+
+  function update() {
+    var b = parse(bill), t = parse(tip), p = parse(people);
+    var badBill = !(b >= 0 && b <= 1e9);
+    var badTip = !(t >= 0 && t <= 1000);
+    var badPeople = !(Number.isInteger(p) && p >= 1 && p <= 10000);
+
+    bill.setAttribute('aria-invalid', badBill && bill.value !== '');
+    tip.setAttribute('aria-invalid', badTip && tip.value !== '');
+    people.setAttribute('aria-invalid', badPeople && people.value !== '');
+
+    buttons.forEach(function (btn) {
+      btn.setAttribute('aria-pressed', Number(btn.dataset.tip) === t);
+    });
+
+    if (badBill || badTip || badPeople) {
+      each.textContent = '—';
+      details.textContent = badBill ? 'Enter the bill amount.'
+        : badTip ? 'Enter a tip percent from 0 to 1000.'
+        : 'Enter a whole number of people, 1 to 10000.';
+      return;
+    }
+
+    // Work in whole cents to avoid floating point errors
+    var billCents = Math.round(b * 100);
+    var tipCents = Math.round(billCents * t / 100 + 1e-7);
+    var total = billCents + tipCents;
+    var share = Math.round(total / p); // nearest cent
+    var diff = share * p - total;
+
+    each.textContent = money(share);
+    var note = '';
+    if (diff > 0) note = ' · Rounding collects ' + money(diff) + ' extra';
+    if (diff < 0) note = ' · Rounding leaves ' + money(-diff) + ' short';
+    details.textContent = 'Tip ' + money(tipCents) + ' · Total ' + money(total) + note;
+  }
+
+  [bill, tip, people].forEach(function (input) {
+    input.addEventListener('input', update);
+    input.addEventListener('change', update);
+  });
+
+  buttons.forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      tip.value = btn.dataset.tip;
+      update();
+    });
+  });
+
+  update();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#14213d">
+<title>Focus Timer</title>
+<script>
+  // Runs before the page is drawn, so the saved theme doesn't flash in late.
+  try {
+    if (localStorage.getItem("focus-timer-theme") === "light") {
+      document.documentElement.dataset.theme = "light";
+    }
+  } catch (e) { /* storage unavailable: keep the default */ }
+</script>
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  :root {
+    color-scheme: dark;
+    --bg: #14213d;
+    --text: #fff;
+    --muted: #cbd5e8;
+    --well: #0d172c;
+    --track: #2b3b61;
+    --button: #34476f;
+    --done: #5ee6a0;
+  }
+  :root[data-theme="light"] {
+    color-scheme: light;
+    --bg: #f4f6fb;
+    --text: #14213d;
+    --muted: #4a5878;
+    --well: #e1e7f2;
+    --track: #d3dbe9;
+    --button: #d3dbe9;
+    --done: #0b7a45;
+  }
+  body {
+    --accent: #fca311;
+    min-height: 100vh;
+    min-height: 100dvh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    background: var(--bg);
+    color: var(--text);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    text-align: center;
+  }
+  body.break { --accent: #6cc5f5; }
+  main { width: 100%; max-width: 420px; }
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  h1 { font-size: 1.25rem; font-weight: 600; color: var(--muted); }
+  .modes {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+    margin-top: 20px;
+    padding: 6px;
+    border-radius: 16px;
+    background: var(--well);
+  }
+  #time {
+    margin: 24px 0 8px;
+    font-size: clamp(4rem, 26vw, 7.5rem);
+    font-weight: 700;
+    line-height: 1.1;
+    font-variant-numeric: tabular-nums;
+  }
+  #status {
+    min-height: 2.5rem;
+    font-size: 1.25rem;
+    line-height: 2.5rem;
+    color: var(--muted);
+  }
+  .bar {
+    height: 8px;
+    margin: 16px 0 32px;
+    border-radius: 4px;
+    background: var(--track);
+    overflow: hidden;
+  }
+  #fill {
+    height: 100%;
+    background: var(--accent);
+    transform-origin: left;
+    transform: scaleX(0);
+  }
+  .buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  button {
+    min-height: 56px;
+    border: 0;
+    border-radius: 14px;
+    font: inherit;
+    font-size: 1.125rem;
+    font-weight: 600;
+    color: var(--text);
+    background: var(--button);
+    cursor: pointer;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+  }
+  #theme {
+    min-height: 44px;
+    padding: 0 16px;
+    font-size: 0.9375rem;
+  }
+  .modes button {
+    min-height: 48px;
+    border-radius: 11px;
+    font-size: 1rem;
+    color: var(--muted);
+    background: transparent;
+  }
+  .modes button[aria-pressed="true"] { color: #14213d; background: var(--accent); }
+  #start { background: var(--accent); color: #14213d; }
+  #reset { grid-column: 1 / -1; }
+  button:active { filter: brightness(0.88); }
+  button:disabled { opacity: 0.4; cursor: default; }
+  button:focus-visible { outline: 3px solid var(--text); outline-offset: 3px; }
+  body.done #status { color: var(--done); font-size: 2rem; font-weight: 700; }
+  body.done #fill { background: var(--done); }
+  @media (max-height: 480px) {
+    .modes { margin-top: 10px; }
+    #time { font-size: 4rem; margin-top: 8px; }
+    .bar { margin: 8px 0 16px; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Focus Timer</h1>
+    <button type="button" id="theme" data-testid="theme">Light mode</button>
+  </header>
+  <div class="modes" role="group" aria-label="Timer mode">
+    <button type="button" id="focus" data-testid="focus" aria-pressed="true">Focus 25 min</button>
+    <button type="button" id="break" data-testid="break" aria-pressed="false">Break 5 min</button>
+  </div>
+  <div id="time" data-testid="time" role="timer">25:00</div>
+  <div id="status" role="status">Ready</div>
+  <div class="bar" aria-hidden="true"><div id="fill"></div></div>
+  <div class="buttons">
+    <button type="button" id="start" data-testid="start">Start</button>
+    <button type="button" id="pause" data-testid="pause" disabled>Pause</button>
+    <button type="button" id="reset" data-testid="reset">Reset</button>
+  </div>
+</main>
+<script>
+  const MODES = {
+    focus: { duration: 25 * 60 * 1000, running: "Focusing", title: "Focus Timer" },
+    break: { duration: 5 * 60 * 1000, running: "On a break", title: "Break Timer" }
+  };
+  const $ = id => document.getElementById(id);
+  const timeEl = $("time"), statusEl = $("status"), fillEl = $("fill");
+  const startBtn = $("start"), pauseBtn = $("pause"), resetBtn = $("reset");
+  const focusBtn = $("focus"), breakBtn = $("break"), themeBtn = $("theme");
+
+  let mode = "focus";  // focus | break
+  let state = "ready"; // ready | running | paused | done
+  let remaining = MODES[mode].duration;
+  let endAt = 0;
+  let ticker = null;
+
+  function render() {
+    const current = MODES[mode];
+    const secs = Math.ceil(remaining / 1000);
+    const text = String(Math.floor(secs / 60)).padStart(2, "0") + ":" +
+                 String(secs % 60).padStart(2, "0");
+    const label = { ready: "Ready", running: current.running, paused: "Paused", done: "Done" }[state];
+    timeEl.textContent = text;
+    if (statusEl.textContent !== label) statusEl.textContent = label;
+    fillEl.style.transform = "scaleX(" + (1 - remaining / current.duration) + ")";
+    startBtn.textContent = state === "paused" ? "Resume" : "Start";
+    startBtn.disabled = state === "running" || state === "done";
+    pauseBtn.disabled = state !== "running";
+    focusBtn.setAttribute("aria-pressed", String(mode === "focus"));
+    breakBtn.setAttribute("aria-pressed", String(mode === "break"));
+    document.body.classList.toggle("break", mode === "break");
+    document.body.classList.toggle("done", state === "done");
+    document.title = state === "ready" ? current.title
+                   : (state === "done" ? "Done" : text) + " - " + current.title;
+  }
+
+  // Measured against the clock, so it stays right if the browser
+  // slows timers down in the background.
+  function tick() {
+    if (state !== "running") return;
+    remaining = Math.min(MODES[mode].duration, Math.max(0, endAt - Date.now()));
+    if (remaining === 0) {
+      state = "done";
+      clearInterval(ticker);
+      if (navigator.vibrate) navigator.vibrate([200, 100, 200]);
+    }
+    render();
+  }
+
+  function reset() {
+    clearInterval(ticker);
+    state = "ready";
+    remaining = MODES[mode].duration;
+    render();
+  }
+
+  function setMode(next) {
+    // Tapping the current mode mid-session shouldn't lose progress.
+    if (next === mode && state !== "done") return;
+    mode = next;
+    reset();
+  }
+
+  function applyTheme(theme) {
+    document.documentElement.dataset.theme = theme;
+    // The label names the theme a tap will switch to.
+    themeBtn.textContent = theme === "dark" ? "Light mode" : "Dark mode";
+    document.querySelector('meta[name="theme-color"]').content =
+      theme === "dark" ? "#14213d" : "#f4f6fb";
+  }
+
+  startBtn.addEventListener("click", () => {
+    if (state === "running" || state === "done") return;
+    state = "running";
+    endAt = Date.now() + remaining;
+    clearInterval(ticker);
+    ticker = setInterval(tick, 200);
+    render();
+  });
+
+  pauseBtn.addEventListener("click", () => {
+    tick();
+    if (state !== "running") return;
+    state = "paused";
+    clearInterval(ticker);
+    render();
+  });
+
+  resetBtn.addEventListener("click", reset);
+  focusBtn.addEventListener("click", () => setMode("focus"));
+  breakBtn.addEventListener("click", () => setMode("break"));
+
+  themeBtn.addEventListener("click", () => {
+    const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+    applyTheme(next);
+    try {
+      localStorage.setItem("focus-timer-theme", next);
+    } catch (e) { /* storage unavailable: theme lasts for this visit only */ }
+  });
+
+  document.addEventListener("visibilitychange", tick);
+  window.addEventListener("pageshow", tick);
+
+  applyTheme(document.documentElement.dataset.theme);
+  render();
+</script>
+</body>
+</html>

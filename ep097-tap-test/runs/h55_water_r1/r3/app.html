@@ -1,0 +1,447 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#eaf6fb" id="themeColorMeta">
+<title>Water Tracker</title>
+<script>
+  // Apply the saved theme before the first paint to avoid a flash of the wrong theme.
+  (function () {
+    var theme = null;
+    try {
+      theme = localStorage.getItem("waterTracker.theme");
+    } catch (e) { /* storage unavailable */ }
+    if (theme !== "light" && theme !== "dark") {
+      theme = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+    }
+    document.documentElement.setAttribute("data-theme", theme);
+  })();
+</script>
+<style>
+  :root {
+    --bg: #eaf6fb;
+    --card: #ffffff;
+    --ink: #123047;
+    --muted: #6a8496;
+    --accent: #1e90d6;
+    --accent-dark: #1571a9;
+    --accent-press: #1571a9;
+    --track: #d7e9f3;
+    --minus: #e7eef3;
+    --minus-press: #d5e1e9;
+    --minus-ink: #41596a;
+    --shadow: rgba(18, 48, 71, 0.12);
+    --plus-shadow: rgba(30, 144, 214, 0.35);
+    --focus: #9ad3f2;
+    --input-bg: #ffffff;
+    --theme-bg: #e7eef3;
+    --theme-ink: #41596a;
+  }
+  html[data-theme="dark"] {
+    --bg: #0d1b26;
+    --card: #172a38;
+    --ink: #e6f1f8;
+    --muted: #8fa8b8;
+    --accent: #2f9be0;
+    --accent-dark: #7cc7f2;
+    --accent-press: #1f7fc0;
+    --track: #26394a;
+    --minus: #243746;
+    --minus-press: #1d2d3a;
+    --minus-ink: #b9cdd9;
+    --shadow: rgba(0, 0, 0, 0.45);
+    --plus-shadow: rgba(47, 155, 224, 0.3);
+    --focus: #2f6f96;
+    --input-bg: #112130;
+    --theme-bg: #243746;
+    --theme-ink: #b9cdd9;
+  }
+  html { color-scheme: light; }
+  html[data-theme="dark"] { color-scheme: dark; }
+
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    background: var(--bg);
+    color: var(--ink);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: max(16px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom));
+    -webkit-tap-highlight-color: transparent;
+    transition: background 0.2s ease, color 0.2s ease;
+  }
+  .card {
+    width: 100%;
+    max-width: 420px;
+    background: var(--card);
+    border-radius: 24px;
+    padding: 24px 22px 24px;
+    box-shadow: 0 10px 30px var(--shadow);
+    text-align: center;
+    transition: background 0.2s ease;
+  }
+  .header {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 40px;
+    margin-bottom: 14px;
+  }
+  h1 {
+    margin: 0;
+    font-size: 1.1rem;
+    font-weight: 600;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+  }
+  .theme-btn {
+    position: absolute;
+    right: 0;
+    top: 50%;
+    transform: translateY(-50%);
+    height: 40px;
+    padding: 0 14px;
+    border: none;
+    border-radius: 999px;
+    background: var(--theme-bg);
+    color: var(--theme-ink);
+    font-family: inherit;
+    font-size: 0.9rem;
+    font-weight: 600;
+    cursor: pointer;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .theme-btn:active { opacity: 0.8; }
+  .theme-btn:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+
+  .count-wrap { display: flex; flex-direction: column; align-items: center; }
+  .count {
+    font-size: 5.5rem;
+    font-weight: 700;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+    color: var(--accent-dark);
+  }
+  .of {
+    margin-top: 6px;
+    color: var(--muted);
+    font-size: 1rem;
+  }
+  .bar {
+    margin: 22px 0 10px;
+    height: 16px;
+    background: var(--track);
+    border-radius: 999px;
+    overflow: hidden;
+  }
+  .fill {
+    height: 100%;
+    width: 0%;
+    background: linear-gradient(90deg, #4fc3f7, var(--accent));
+    border-radius: 999px;
+    transition: width 0.3s ease;
+  }
+  .progress-text {
+    margin: 0;
+    color: var(--muted);
+    font-size: 0.95rem;
+  }
+  .progress-text strong {
+    color: var(--ink);
+  }
+  .goal-row {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    margin-top: 18px;
+    color: var(--muted);
+    font-size: 0.95rem;
+  }
+  .goal-input {
+    width: 84px;
+    height: 44px;
+    padding: 0 10px;
+    border: 2px solid var(--track);
+    border-radius: 12px;
+    font-size: 1.1rem;
+    font-weight: 600;
+    font-family: inherit;
+    color: var(--ink);
+    text-align: center;
+    background: var(--input-bg);
+  }
+  .goal-input:focus {
+    outline: none;
+    border-color: var(--accent);
+  }
+  .goal-input:focus-visible {
+    outline: 3px solid var(--focus);
+    outline-offset: 2px;
+  }
+  .buttons {
+    display: flex;
+    gap: 16px;
+    margin-top: 28px;
+  }
+  .btn {
+    flex: 1;
+    height: 96px;
+    border: none;
+    border-radius: 20px;
+    font-size: 2.6rem;
+    font-weight: 600;
+    line-height: 1;
+    cursor: pointer;
+    touch-action: manipulation;
+    user-select: none;
+    -webkit-user-select: none;
+    transition: transform 0.08s ease, background 0.15s ease;
+    font-family: inherit;
+  }
+  .btn:active { transform: scale(0.96); }
+  .btn:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+  .btn:disabled { opacity: 0.45; cursor: default; }
+  .plus {
+    background: var(--accent);
+    color: #fff;
+    box-shadow: 0 6px 16px var(--plus-shadow);
+  }
+  .plus:active { background: var(--accent-press); }
+  .minus {
+    background: var(--minus);
+    color: var(--minus-ink);
+  }
+  .minus:active { background: var(--minus-press); }
+  .msg {
+    min-height: 1.4em;
+    margin: 18px 0 0;
+    color: var(--accent-dark);
+    font-weight: 600;
+    font-size: 0.95rem;
+  }
+</style>
+</head>
+<body>
+  <main class="card">
+    <div class="header">
+      <h1>Water today</h1>
+      <button class="theme-btn" data-testid="theme" id="theme" type="button" aria-pressed="false" aria-label="Switch to dark mode">Dark</button>
+    </div>
+
+    <div class="count-wrap">
+      <span class="count" data-testid="count" id="count">0</span>
+      <span class="of">of <span id="goalText">8</span> glasses</span>
+    </div>
+
+    <div class="bar" role="progressbar" aria-label="Progress toward daily goal" aria-valuemin="0" aria-valuemax="100" id="bar">
+      <div class="fill" id="fill"></div>
+    </div>
+
+    <p class="progress-text"><strong data-testid="progress" id="progress">0%</strong> of daily goal</p>
+
+    <div class="goal-row">
+      <label for="goal">Daily goal</label>
+      <input class="goal-input" data-testid="goal" id="goal" type="number" inputmode="numeric" min="1" max="50" step="1" value="8">
+    </div>
+
+    <div class="buttons">
+      <button class="btn minus" data-testid="minus" id="minus" aria-label="Remove one glass">&minus;</button>
+      <button class="btn plus" data-testid="plus" id="plus" aria-label="Add one glass">+</button>
+    </div>
+
+    <p class="msg" id="msg" aria-live="polite"></p>
+  </main>
+
+<script>
+  (function () {
+    var DEFAULT_GOAL = 8;
+    var MIN_GOAL = 1;
+    var MAX_GOAL = 50;
+    var STORAGE_KEY = "waterTracker.v1";
+    var GOAL_KEY = "waterTracker.goal";
+    var THEME_KEY = "waterTracker.theme";
+
+    var root = document.documentElement;
+    var themeBtn = document.getElementById("theme");
+    var themeColorMeta = document.getElementById("themeColorMeta");
+    var countEl = document.getElementById("count");
+    var progressEl = document.getElementById("progress");
+    var fillEl = document.getElementById("fill");
+    var barEl = document.getElementById("bar");
+    var msgEl = document.getElementById("msg");
+    var plusBtn = document.getElementById("plus");
+    var minusBtn = document.getElementById("minus");
+    var goalInput = document.getElementById("goal");
+    var goalTextEl = document.getElementById("goalText");
+
+    var goal = DEFAULT_GOAL;
+    var count = 0;
+    var currentDate = todayKey();
+
+    // Local calendar date as YYYY-MM-DD (avoids UTC shifting near midnight).
+    function todayKey() {
+      var d = new Date();
+      var m = String(d.getMonth() + 1).padStart(2, "0");
+      var day = String(d.getDate()).padStart(2, "0");
+      return d.getFullYear() + "-" + m + "-" + day;
+    }
+
+    function isValidGoal(value) {
+      return Number.isInteger(value) && value >= MIN_GOAL && value <= MAX_GOAL;
+    }
+
+    function loadGoal() {
+      try {
+        var saved = parseInt(localStorage.getItem(GOAL_KEY), 10);
+        if (isValidGoal(saved)) return saved;
+      } catch (e) { /* ignore unavailable storage */ }
+      return DEFAULT_GOAL;
+    }
+
+    function saveGoal() {
+      try {
+        localStorage.setItem(GOAL_KEY, String(goal));
+      } catch (e) { /* storage may be unavailable; keep running */ }
+    }
+
+    function loadSaved() {
+      try {
+        var saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
+        if (saved && typeof saved.date === "string" &&
+            Number.isInteger(saved.count) && saved.count >= 0) {
+          return saved;
+        }
+      } catch (e) { /* ignore corrupt or unavailable storage */ }
+      return null;
+    }
+
+    function save() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify({ date: currentDate, count: count }));
+      } catch (e) { /* storage may be unavailable (private mode); keep running */ }
+    }
+
+    // Theme: use the saved choice if there is one, otherwise follow the system setting.
+    function loadTheme() {
+      try {
+        var saved = localStorage.getItem(THEME_KEY);
+        if (saved === "light" || saved === "dark") return saved;
+      } catch (e) { /* ignore unavailable storage */ }
+      return window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches
+        ? "dark"
+        : "light";
+    }
+
+    function saveTheme(theme) {
+      try {
+        localStorage.setItem(THEME_KEY, theme);
+      } catch (e) { /* storage may be unavailable; keep running */ }
+    }
+
+    function applyTheme(theme) {
+      root.setAttribute("data-theme", theme);
+      var isDark = theme === "dark";
+      themeBtn.textContent = isDark ? "Light" : "Dark";
+      themeBtn.setAttribute("aria-pressed", String(isDark));
+      themeBtn.setAttribute("aria-label", isDark ? "Switch to light mode" : "Switch to dark mode");
+      themeColorMeta.setAttribute("content", isDark ? "#0d1b26" : "#eaf6fb");
+    }
+
+    // Start a fresh count if the calendar day has changed.
+    function checkRollover() {
+      var today = todayKey();
+      if (today !== currentDate) {
+        currentDate = today;
+        count = 0;
+        save();
+      }
+    }
+
+    function render() {
+      var percent = Math.min(100, Math.round((count / goal) * 100));
+      countEl.textContent = count;
+      progressEl.textContent = percent + "%";
+      fillEl.style.width = percent + "%";
+      barEl.setAttribute("aria-valuenow", percent);
+      goalTextEl.textContent = goal;
+      minusBtn.disabled = count === 0;
+
+      if (count >= goal) {
+        msgEl.textContent = count === goal
+          ? "Goal reached. Nice work!"
+          : "Goal reached. Keep it up!";
+      } else {
+        var left = goal - count;
+        msgEl.textContent = left + (left === 1 ? " more glass to go" : " more glasses to go");
+      }
+    }
+
+    function change(delta) {
+      checkRollover();
+      count = Math.max(0, count + delta);
+      save();
+      render();
+    }
+
+    themeBtn.addEventListener("click", function () {
+      var next = root.getAttribute("data-theme") === "dark" ? "light" : "dark";
+      saveTheme(next);
+      applyTheme(next);
+    });
+
+    // Typing a valid number updates the goal live.
+    goalInput.addEventListener("input", function () {
+      var value = parseInt(goalInput.value, 10);
+      if (isValidGoal(value)) {
+        goal = value;
+        saveGoal();
+        render();
+      }
+    });
+
+    // When editing finishes, restore the field to the current valid goal if the entry was invalid.
+    goalInput.addEventListener("change", function () {
+      var value = parseInt(goalInput.value, 10);
+      if (!isValidGoal(value)) {
+        goalInput.value = goal;
+      } else {
+        goalInput.value = value;
+      }
+    });
+
+    plusBtn.addEventListener("click", function () { change(1); });
+    minusBtn.addEventListener("click", function () { change(-1); });
+
+    // If the app stays open past midnight, roll over when the user returns.
+    document.addEventListener("visibilitychange", function () {
+      if (!document.hidden) {
+        checkRollover();
+        render();
+      }
+    });
+
+    // Init: restore theme, goal, and today's count.
+    applyTheme(loadTheme());
+
+    goal = loadGoal();
+    goalInput.value = goal;
+
+    var saved = loadSaved();
+    if (saved && saved.date === currentDate) {
+      count = saved.count;
+    }
+
+    save();
+    render();
+  })();
+</script>
+</body>
+</html>

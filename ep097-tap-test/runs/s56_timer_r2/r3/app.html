@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Focus Timer</title>
+<script>
+  // Apply the saved theme before the page is drawn, to avoid a flash
+  (function () {
+    var theme = 'dark';
+    try {
+      if (localStorage.getItem('focusTimerTheme') === 'light') theme = 'light';
+    } catch (e) {}
+    document.documentElement.setAttribute('data-theme', theme);
+  })();
+</script>
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #14171f;
+    --text: #f2f4f8;
+    --muted: #9aa3b5;
+    --button: #2b3140;
+    --selected: #1f2d4d;
+    --done: #5ee08a;
+  }
+  :root[data-theme="light"] {
+    color-scheme: light;
+    --bg: #f5f6fa;
+    --text: #171a22;
+    --muted: #555e70;
+    --button: #e0e4ed;
+    --selected: #d5e1ff;
+    --done: #137a3a;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    min-height: 100vh;
+    min-height: 100dvh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 80px 24px;
+    background: var(--bg);
+    color: var(--text);
+    font-family: system-ui, -apple-system, sans-serif;
+  }
+  main { width: 100%; max-width: 420px; text-align: center; }
+  h1 { font-size: 1.25rem; font-weight: 500; color: var(--muted); margin-bottom: 16px; }
+  #time {
+    font-size: clamp(4rem, 26vw, 7rem);
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    margin: 24px 0 8px;
+  }
+  #status {
+    min-height: 3rem;
+    font-size: 2rem;
+    font-weight: 700;
+    color: var(--done);
+    margin-bottom: 24px;
+  }
+  .modes, .buttons { display: flex; gap: 12px; }
+  button {
+    flex: 1;
+    min-height: 56px;
+    border: 0;
+    border-radius: 14px;
+    font: inherit;
+    font-size: 1.1rem;
+    font-weight: 600;
+    background: var(--button);
+    color: inherit;
+    cursor: pointer;
+    touch-action: manipulation;
+  }
+  .modes button { border: 2px solid transparent; }
+  .modes button[aria-pressed="true"] { border-color: #5b8cff; background: var(--selected); }
+  #start { background: #2f62d0; color: #fff; }
+  #theme {
+    position: fixed;
+    top: calc(16px + env(safe-area-inset-top));
+    right: calc(16px + env(safe-area-inset-right));
+    min-height: 44px;
+    padding: 0 16px;
+    font-size: 0.95rem;
+  }
+  button:disabled { opacity: 0.4; cursor: default; }
+</style>
+</head>
+<body>
+<button type="button" id="theme" data-testid="theme">Light mode</button>
+<main>
+  <h1>Focus Timer</h1>
+  <div class="modes" role="group" aria-label="Timer mode">
+    <button type="button" id="focus" data-testid="focus" aria-pressed="true">Focus 25 min</button>
+    <button type="button" id="break" data-testid="break" aria-pressed="false">Break 5 min</button>
+  </div>
+  <div id="time" data-testid="time">25:00</div>
+  <div id="status" role="status"></div>
+  <div class="buttons">
+    <button type="button" id="start" data-testid="start">Start</button>
+    <button type="button" id="pause" data-testid="pause" disabled>Pause</button>
+    <button type="button" id="reset" data-testid="reset">Reset</button>
+  </div>
+</main>
+<script>
+(function () {
+  var FOCUS = 25 * 60 * 1000;
+  var BREAK = 5 * 60 * 1000;
+  var duration = FOCUS;
+  var remaining = duration;
+  var endAt = 0;
+  var timerId = null;
+
+  var timeEl = document.getElementById('time');
+  var statusEl = document.getElementById('status');
+  var startBtn = document.getElementById('start');
+  var pauseBtn = document.getElementById('pause');
+  var resetBtn = document.getElementById('reset');
+  var focusBtn = document.getElementById('focus');
+  var breakBtn = document.getElementById('break');
+  var themeBtn = document.getElementById('theme');
+  var root = document.documentElement;
+
+  function pad(n) {
+    return String(n).padStart(2, '0');
+  }
+
+  function render() {
+    var seconds = Math.ceil(remaining / 1000);
+    var text = pad(Math.floor(seconds / 60)) + ':' + pad(seconds % 60);
+    timeEl.textContent = text;
+    document.title = (remaining === 0 ? 'Done' : text) + ' - Focus Timer';
+
+    var status = remaining === 0 ? 'Done' : '';
+    if (statusEl.textContent !== status) statusEl.textContent = status;
+
+    startBtn.disabled = timerId !== null;
+    pauseBtn.disabled = timerId === null;
+    focusBtn.setAttribute('aria-pressed', String(duration === FOCUS));
+    breakBtn.setAttribute('aria-pressed', String(duration === BREAK));
+  }
+
+  // The button label names the mode you will switch to
+  function renderTheme() {
+    themeBtn.textContent = root.getAttribute('data-theme') === 'dark' ? 'Light mode' : 'Dark mode';
+  }
+
+  function stop() {
+    clearInterval(timerId);
+    timerId = null;
+  }
+
+  function tick() {
+    remaining = Math.max(0, endAt - Date.now());
+    if (remaining === 0) stop();
+    render();
+  }
+
+  function reset() {
+    stop();
+    remaining = duration;
+    render();
+  }
+
+  function setMode(newDuration) {
+    duration = newDuration;
+    reset();
+  }
+
+  startBtn.addEventListener('click', function () {
+    if (timerId !== null) return;
+    if (remaining === 0) remaining = duration;
+    endAt = Date.now() + remaining;
+    timerId = setInterval(tick, 200);
+    render();
+  });
+
+  pauseBtn.addEventListener('click', function () {
+    if (timerId === null) return;
+    stop();
+    tick();
+  });
+
+  resetBtn.addEventListener('click', reset);
+  focusBtn.addEventListener('click', function () { setMode(FOCUS); });
+  breakBtn.addEventListener('click', function () { setMode(BREAK); });
+
+  themeBtn.addEventListener('click', function () {
+    var theme = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+    root.setAttribute('data-theme', theme);
+    try {
+      localStorage.setItem('focusTimerTheme', theme);
+    } catch (e) {}
+    renderTheme();
+  });
+
+  document.addEventListener('visibilitychange', function () {
+    if (timerId !== null) tick();
+  });
+
+  render();
+  renderTheme();
+})();
+</script>
+</body>
+</html>

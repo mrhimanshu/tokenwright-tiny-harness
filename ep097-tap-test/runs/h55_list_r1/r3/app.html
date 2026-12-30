@@ -1,0 +1,390 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Shopping List</title>
+<script>
+  // Apply the saved theme before the page paints, so there's no flash of the wrong colours.
+  (function () {
+    try {
+      var t = localStorage.getItem('shopping-list-theme');
+      if (t === 'light' || t === 'dark') {
+        document.documentElement.setAttribute('data-theme', t);
+      }
+    } catch (e) { /* storage blocked: follow system setting */ }
+  })();
+</script>
+<style>
+  /* Light colours (default) */
+  :root {
+    --bg: #f5f5f7;
+    --card: #ffffff;
+    --text: #1c1c1e;
+    --muted: #6e6e73;
+    --accent: #0a7cff;
+    --danger: #d70015;
+    --border: #d1d1d6;
+    color-scheme: light;
+  }
+  /* Dark colours when chosen explicitly */
+  html[data-theme="dark"] {
+    --bg: #000000;
+    --card: #1c1c1e;
+    --text: #f2f2f7;
+    --muted: #8e8e93;
+    --accent: #0a84ff;
+    --danger: #ff453a;
+    --border: #3a3a3c;
+    color-scheme: dark;
+  }
+  /* Dark colours when no choice is saved and the system is dark */
+  @media (prefers-color-scheme: dark) {
+    html:not([data-theme="light"]) {
+      --bg: #000000;
+      --card: #1c1c1e;
+      --text: #f2f2f7;
+      --muted: #8e8e93;
+      --accent: #0a84ff;
+      --danger: #ff453a;
+      --border: #3a3a3c;
+      color-scheme: dark;
+    }
+  }
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+    -webkit-text-size-adjust: 100%;
+  }
+  main {
+    max-width: 520px;
+    margin: 0 auto;
+    padding: 20px 16px 40px;
+  }
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin: 8px 0 16px;
+  }
+  h1 {
+    font-size: 28px;
+    margin: 0;
+  }
+  .theme-btn {
+    font-size: 15px;
+    font-weight: 600;
+    min-height: 40px;
+    padding: 0 14px;
+    border: 1px solid var(--border);
+    border-radius: 20px;
+    background: var(--card);
+    color: var(--text);
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+    white-space: nowrap;
+  }
+  .theme-btn:active { opacity: 0.6; }
+  form {
+    display: flex;
+    gap: 8px;
+  }
+  input[type="text"] {
+    flex: 1;
+    min-width: 0;
+    font-size: 17px; /* >=16px avoids iOS zoom on focus */
+    padding: 12px 14px;
+    min-height: 48px;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: var(--card);
+    color: var(--text);
+    outline: none;
+  }
+  input[type="text"]:focus {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 25%, transparent);
+  }
+  .add-btn {
+    font-size: 17px;
+    font-weight: 600;
+    min-height: 48px;
+    padding: 0 20px;
+    border: none;
+    border-radius: 12px;
+    background: var(--accent);
+    color: #fff;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .add-btn:active { opacity: 0.8; }
+  .toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin: 16px 4px 8px;
+  }
+  .count {
+    color: var(--muted);
+    font-size: 15px;
+    margin: 0;
+  }
+  .count strong { color: var(--text); }
+  .clear-btn {
+    font-size: 15px;
+    font-weight: 600;
+    min-height: 36px;
+    padding: 0 12px;
+    border: none;
+    border-radius: 10px;
+    background: none;
+    color: var(--accent);
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .clear-btn:active { opacity: 0.6; }
+  .clear-btn:disabled {
+    color: var(--muted);
+    opacity: 0.5;
+    cursor: default;
+  }
+  ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    background: var(--card);
+    border-radius: 14px;
+    overflow: hidden;
+  }
+  li {
+    display: flex;
+    align-items: center;
+    border-bottom: 1px solid var(--border);
+  }
+  li:last-child { border-bottom: none; }
+  .row {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 14px 8px 14px 16px;
+    min-height: 56px;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+    user-select: none;
+  }
+  .row input[type="checkbox"] {
+    width: 24px;
+    height: 24px;
+    margin: 0;
+    flex-shrink: 0;
+    accent-color: var(--accent);
+    cursor: pointer;
+  }
+  .text {
+    font-size: 17px;
+    word-break: break-word;
+  }
+  li.done .text {
+    text-decoration: line-through;
+    color: var(--muted);
+  }
+  .delete-btn {
+    flex-shrink: 0;
+    width: 48px;
+    min-height: 56px;
+    border: none;
+    background: none;
+    color: var(--danger);
+    font-size: 24px;
+    line-height: 1;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .delete-btn:active { opacity: 0.6; }
+  .empty {
+    text-align: center;
+    color: var(--muted);
+    padding: 32px 16px;
+    font-size: 16px;
+    background: var(--card);
+    border-radius: 14px;
+  }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Shopping list</h1>
+    <button type="button" class="theme-btn" id="theme-toggle" data-testid="theme" aria-label="Switch theme">Dark</button>
+  </header>
+
+  <form id="add-form" autocomplete="off">
+    <input type="text" id="new-item" data-testid="new-item" placeholder="Add an item" aria-label="New item" maxlength="200" enterkeyhint="done">
+    <button type="submit" class="add-btn" data-testid="add">Add</button>
+  </form>
+
+  <div class="toolbar">
+    <p class="count"><strong data-testid="left">0</strong> left</p>
+    <button type="button" class="clear-btn" id="clear-done" data-testid="clear-done">Clear ticked</button>
+  </div>
+
+  <ul id="list"></ul>
+  <div id="empty" class="empty" hidden>Nothing on the list yet.</div>
+</main>
+
+<script>
+(function () {
+  const KEY = 'shopping-list-v1';
+  const THEME_KEY = 'shopping-list-theme';
+
+  const form = document.getElementById('add-form');
+  const input = document.getElementById('new-item');
+  const list = document.getElementById('list');
+  const leftEl = document.querySelector('[data-testid="left"]');
+  const emptyEl = document.getElementById('empty');
+  const clearDoneBtn = document.getElementById('clear-done');
+  const themeBtn = document.getElementById('theme-toggle');
+
+  let items = load();
+
+  function load() {
+    try {
+      const data = JSON.parse(localStorage.getItem(KEY));
+      if (Array.isArray(data)) {
+        return data
+          .filter(i => i && typeof i.text === 'string')
+          .map(i => ({ id: String(i.id), text: i.text, done: !!i.done }));
+      }
+    } catch (e) { /* corrupt or unavailable storage: start empty */ }
+    return [];
+  }
+
+  function save() {
+    try {
+      localStorage.setItem(KEY, JSON.stringify(items));
+    } catch (e) { /* storage full or blocked: keep working in memory */ }
+  }
+
+  function makeId() {
+    return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  }
+
+  // ----- Theme -----
+
+  // Returns 'dark' or 'light' for what is currently shown.
+  function currentTheme() {
+    const explicit = document.documentElement.getAttribute('data-theme');
+    if (explicit === 'dark' || explicit === 'light') return explicit;
+    return window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  }
+
+  function updateThemeButton() {
+    const isDark = currentTheme() === 'dark';
+    // Button shows the mode it will switch to.
+    themeBtn.textContent = isDark ? 'Light' : 'Dark';
+    themeBtn.setAttribute('aria-label', isDark ? 'Switch to light mode' : 'Switch to dark mode');
+  }
+
+  themeBtn.addEventListener('click', () => {
+    const next = currentTheme() === 'dark' ? 'light' : 'dark';
+    document.documentElement.setAttribute('data-theme', next);
+    try {
+      localStorage.setItem(THEME_KEY, next);
+    } catch (e) { /* storage blocked: theme still changes for this session */ }
+    updateThemeButton();
+  });
+
+  // If the system setting changes and no explicit choice is saved, refresh the button label.
+  if (window.matchMedia) {
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    const onChange = () => { if (!document.documentElement.hasAttribute('data-theme')) updateThemeButton(); };
+    if (mq.addEventListener) mq.addEventListener('change', onChange);
+    else if (mq.addListener) mq.addListener(onChange);
+  }
+
+  // ----- List -----
+
+  function render() {
+    list.textContent = '';
+
+    for (const item of items) {
+      const li = document.createElement('li');
+      li.dataset.testid = 'item';
+      if (item.done) li.classList.add('done');
+
+      const label = document.createElement('label');
+      label.className = 'row';
+
+      const checkbox = document.createElement('input');
+      checkbox.type = 'checkbox';
+      checkbox.dataset.testid = 'toggle';
+      checkbox.checked = item.done;
+      checkbox.addEventListener('change', () => {
+        item.done = checkbox.checked;
+        save();
+        render();
+      });
+
+      const text = document.createElement('span');
+      text.className = 'text';
+      text.textContent = item.text;
+
+      label.append(checkbox, text);
+
+      const del = document.createElement('button');
+      del.type = 'button';
+      del.className = 'delete-btn';
+      del.dataset.testid = 'delete';
+      del.setAttribute('aria-label', 'Delete ' + item.text);
+      del.textContent = '\u00D7';
+      del.addEventListener('click', () => {
+        items = items.filter(i => i.id !== item.id);
+        save();
+        render();
+      });
+
+      li.append(label, del);
+      list.appendChild(li);
+    }
+
+    const doneCount = items.filter(i => i.done).length;
+    leftEl.textContent = items.length - doneCount;
+    clearDoneBtn.disabled = doneCount === 0;
+    emptyEl.hidden = items.length > 0;
+  }
+
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const text = input.value.trim();
+    if (!text) {
+      input.focus();
+      return;
+    }
+    items.push({ id: makeId(), text, done: false });
+    save();
+    render();
+    input.value = '';
+    input.focus();
+  });
+
+  clearDoneBtn.addEventListener('click', () => {
+    items = items.filter(i => !i.done);
+    save();
+    render();
+  });
+
+  updateThemeButton();
+  render();
+})();
+</script>
+</body>
+</html>

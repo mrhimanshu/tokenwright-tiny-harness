@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#101418">
+<title>Stopwatch</title>
+<script>
+  // Apply the saved theme before the page paints, to avoid a flash.
+  try {
+    if (localStorage.getItem("stopwatch-theme") === "light") {
+      document.documentElement.setAttribute("data-theme", "light");
+    }
+  } catch (e) { /* storage unavailable: stay on the default */ }
+</script>
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #101418;
+    --text: #f2f5f7;
+    --muted: #a3b0bb;
+    --surface: #2a333c;
+    --focus: #8ecbff;
+  }
+  :root[data-theme="light"] {
+    color-scheme: light;
+    --bg: #f5f7f9;
+    --text: #14191e;
+    --muted: #55626d;
+    --surface: #d9e0e6;
+    --focus: #0b63b0;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  html { background: var(--bg); }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    -webkit-text-size-adjust: 100%;
+  }
+  main {
+    max-width: 480px;
+    height: 100vh;
+    height: 100dvh;
+    margin: 0 auto;
+    padding: calc(16px + env(safe-area-inset-top)) 20px calc(16px + env(safe-area-inset-bottom));
+    display: flex;
+    flex-direction: column;
+  }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  h1 { font-size: 1rem; font-weight: 600; color: var(--muted); }
+  .time {
+    font-size: clamp(2.5rem, 17vw, 5.25rem);
+    font-weight: 300;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    padding: 5vh 0;
+    line-height: 1.1;
+  }
+  .time.long { font-size: clamp(2rem, 13vw, 4rem); }
+  .controls { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  button {
+    min-height: 60px;
+    border: 0;
+    border-radius: 14px;
+    font: inherit;
+    font-size: 1.125rem;
+    font-weight: 600;
+    color: var(--text);
+    background: var(--surface);
+    cursor: pointer;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  button:active:not(:disabled) { filter: brightness(1.25); }
+  :root[data-theme="light"] button:active:not(:disabled) { filter: brightness(.9); }
+  button:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+  button:disabled { opacity: .4; cursor: default; }
+  #start { background: #3ddc84; color: #06210f; }
+  #pause { background: #ffb74d; color: #2b1a00; }
+  #theme { min-height: 44px; padding: 0 16px; font-size: .9375rem; border-radius: 22px; }
+  .laps { flex: 1; min-height: 0; margin-top: 20px; display: flex; flex-direction: column; }
+  .head, li {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 12px 4px;
+    border-bottom: 1px solid var(--surface);
+    font-variant-numeric: tabular-nums;
+  }
+  .head { color: var(--muted); font-size: .875rem; }
+  ol { list-style: none; overflow-y: auto; flex: 1; min-height: 0; -webkit-overflow-scrolling: touch; }
+  .empty { text-align: center; color: var(--muted); padding: 24px 0; }
+  [hidden] { display: none !important; }
+  @media (max-height: 480px) {
+    main { height: auto; min-height: 100%; }
+    .time { padding: 12px 0; }
+    .controls { grid-template-columns: repeat(4, 1fr); }
+    ol { overflow: visible; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Stopwatch</h1>
+    <button type="button" id="theme" data-testid="theme">Light mode</button>
+  </header>
+  <div id="time" class="time" data-testid="time" role="timer">00:00.00</div>
+
+  <div class="controls">
+    <button type="button" id="start" data-testid="start">Start</button>
+    <button type="button" id="pause" data-testid="pause" disabled>Pause</button>
+    <button type="button" id="lap" data-testid="lap" disabled>Lap</button>
+    <button type="button" id="reset" data-testid="reset" disabled>Reset</button>
+  </div>
+
+  <section class="laps" aria-label="Laps">
+    <p id="empty" class="empty">No laps yet</p>
+    <div id="head" class="head" hidden><span>Lap</span><span>Lap time</span></div>
+    <ol id="list"></ol>
+  </section>
+</main>
+
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var timeEl = $("time"), startBtn = $("start"), pauseBtn = $("pause"),
+      lapBtn = $("lap"), resetBtn = $("reset"), themeBtn = $("theme"),
+      list = $("list"), head = $("head"), empty = $("empty");
+
+  var root = document.documentElement;
+  var themeMeta = document.querySelector('meta[name="theme-color"]');
+
+  var running = false;
+  var startedAt = 0;    // timestamp of the latest start/resume
+  var accumulated = 0;  // ms from earlier running periods
+  var lastLap = 0;      // total, in hundredths, at the previous lap
+  var lapCount = 0;
+  var frame = 0;
+
+  function applyTheme(theme) {
+    root.setAttribute("data-theme", theme);
+    // The label names the mode that tapping switches to.
+    themeBtn.textContent = theme === "dark" ? "Light mode" : "Dark mode";
+    themeMeta.setAttribute("content", theme === "dark" ? "#101418" : "#f5f7f9");
+  }
+
+  themeBtn.addEventListener("click", function () {
+    var next = root.getAttribute("data-theme") === "dark" ? "light" : "dark";
+    applyTheme(next);
+    try {
+      localStorage.setItem("stopwatch-theme", next);
+    } catch (e) { /* storage unavailable: the choice lasts for this visit */ }
+  });
+
+  // Date.now keeps counting while a phone is asleep; performance.now may not.
+  function elapsed() {
+    return accumulated + (running ? Math.max(0, Date.now() - startedAt) : 0);
+  }
+
+  function hundredths() { return Math.floor(elapsed() / 10); }
+
+  function pad(n) { return String(n).padStart(2, "0"); }
+
+  function format(cs) {
+    var s = Math.floor(cs / 100);
+    var h = Math.floor(s / 3600);
+    return (h ? pad(h) + ":" : "") + pad(Math.floor(s / 60) % 60) + ":" +
+           pad(s % 60) + "." + pad(cs % 100);
+  }
+
+  function render() {
+    var cs = hundredths();
+    timeEl.textContent = format(cs);
+    timeEl.classList.toggle("long", cs >= 360000);
+  }
+
+  function tick() {
+    render();
+    if (running) frame = requestAnimationFrame(tick);
+  }
+
+  function update() {
+    startBtn.disabled = running;
+    pauseBtn.disabled = !running;
+    lapBtn.disabled = !running;
+    resetBtn.disabled = !running && accumulated === 0 && lapCount === 0;
+    startBtn.textContent = !running && accumulated > 0 ? "Resume" : "Start";
+    head.hidden = lapCount === 0;
+    empty.hidden = lapCount > 0;
+  }
+
+  startBtn.addEventListener("click", function () {
+    if (running) return;
+    startedAt = Date.now();
+    running = true;
+    update();
+    tick();
+  });
+
+  pauseBtn.addEventListener("click", function () {
+    if (!running) return;
+    accumulated = elapsed();
+    running = false;
+    cancelAnimationFrame(frame);
+    render();
+    update();
+  });
+
+  resetBtn.addEventListener("click", function () {
+    running = false;
+    cancelAnimationFrame(frame);
+    accumulated = 0;
+    lastLap = 0;
+    lapCount = 0;
+    list.textContent = "";
+    render();
+    update();
+  });
+
+  lapBtn.addEventListener("click", function () {
+    if (!running) return;
+    var total = hundredths();
+    var lapTime = Math.max(0, total - lastLap); // time since the previous lap
+    lastLap = total;
+    lapCount++;
+    var row = document.createElement("li");
+    row.setAttribute("data-testid", "lap-row");
+    ["Lap " + lapCount, format(lapTime)].forEach(function (text) {
+      var cell = document.createElement("span");
+      cell.textContent = text;
+      row.appendChild(cell);
+    });
+    list.insertBefore(row, list.firstChild); // newest first
+    list.scrollTop = 0;
+    update();
+  });
+
+  applyTheme(root.getAttribute("data-theme"));
+  render();
+  update();
+})();
+</script>
+</body>
+</html>

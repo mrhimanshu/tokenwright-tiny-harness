@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#eef7fd">
+<title>Water Tracker</title>
+<style>
+  :root {
+    color-scheme: light;
+    --bg: #eef7fd;
+    --text: #12344d;
+    --surface: #fff;
+    --border: #7fb8dc;
+    --soft: #d3e8f6;
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #0f1a24;
+    --text: #e4f1fa;
+    --surface: #1a2a38;
+    --border: #4d80a3;
+    --soft: #27435a;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    min-height: 100dvh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: max(16px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom));
+  }
+  main { width: 100%; max-width: 360px; text-align: center; }
+  h1 { font-size: 1.5rem; margin-bottom: 20px; }
+  .glass {
+    position: relative;
+    width: 160px;
+    height: 210px;
+    margin: 0 auto 20px;
+    border: 5px solid var(--border);
+    border-top: 0;
+    border-radius: 0 0 32px 32px;
+    background: var(--surface);
+    overflow: hidden;
+  }
+  .water {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 0;
+    background: #4fb3f6;
+    transition: height .3s ease;
+  }
+  .total { font-size: 1.25rem; }
+  .total #count { font-size: 4rem; font-weight: 700; }
+  .percent { font-size: 1.5rem; font-weight: 600; margin-top: 4px; }
+  .message { min-height: 1.5em; margin: 8px 0 20px; }
+  .buttons { display: flex; gap: 20px; justify-content: center; align-items: center; }
+  button {
+    border: 0;
+    border-radius: 50%;
+    font: inherit;
+    line-height: 1;
+    cursor: pointer;
+    touch-action: manipulation;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  button:active { transform: scale(.94); }
+  .minus { width: 72px; height: 72px; font-size: 2.25rem; background: var(--soft); color: var(--text); }
+  .plus { width: 108px; height: 108px; font-size: 3.5rem; background: #0b72c4; color: #fff; }
+  button[aria-disabled="true"] { opacity: .4; cursor: default; }
+  .goal-setting { display: block; margin-top: 24px; }
+  .goal-setting input {
+    width: 5em;
+    margin-left: 8px;
+    padding: 8px;
+    font: inherit;
+    text-align: center;
+    color: inherit;
+    background: var(--surface);
+    border: 2px solid var(--border);
+    border-radius: 10px;
+  }
+  .theme {
+    margin-top: 20px;
+    min-height: 44px;
+    padding: 10px 20px;
+    border-radius: 22px;
+    background: var(--soft);
+    color: var(--text);
+  }
+</style>
+<script>
+  // Set the theme before the page is drawn, to avoid a flash of the wrong colors
+  (function () {
+    var theme;
+    try {
+      theme = localStorage.getItem("water-tracker-theme");
+    } catch (e) {}
+    if (theme !== "light" && theme !== "dark") {
+      theme = window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+    }
+    document.documentElement.setAttribute("data-theme", theme);
+  })();
+</script>
+</head>
+<body>
+<main>
+  <h1>Water Tracker</h1>
+
+  <div class="glass" aria-hidden="true"><div class="water" id="water"></div></div>
+
+  <p class="total" aria-live="polite"><span id="count" data-testid="count">0</span> / <span id="target">8</span> <span id="unit">glasses</span></p>
+  <p class="percent" data-testid="progress" id="progress">0%</p>
+  <p class="message" id="message" aria-live="polite"></p>
+
+  <div class="buttons">
+    <button type="button" class="minus" id="minus" data-testid="minus" aria-label="Remove one glass">−</button>
+    <button type="button" class="plus" id="plus" data-testid="plus" aria-label="Add one glass">+</button>
+  </div>
+
+  <label class="goal-setting">Daily goal
+    <input type="number" id="goal" data-testid="goal" min="1" max="99" step="1" inputmode="numeric" enterkeyhint="done">
+  </label>
+
+  <button type="button" class="theme" id="theme" data-testid="theme"></button>
+</main>
+
+<script>
+(function () {
+  var KEY = "water-tracker";
+  var GOAL_KEY = "water-tracker-goal";
+  var THEME_KEY = "water-tracker-theme";
+  var memory = { date: today(), count: 0 };
+  var goal = 8;
+  var goalInput = document.getElementById("goal");
+  var themeButton = document.getElementById("theme");
+  var root = document.documentElement;
+
+  function today() {
+    var d = new Date();
+    return d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate();
+  }
+
+  function validGoal(n) {
+    return Number.isInteger(n) && n >= 1 && n <= 99;
+  }
+
+  function load() {
+    try {
+      var saved = JSON.parse(localStorage.getItem(KEY));
+      if (saved && Number.isInteger(saved.count) && saved.count >= 0) memory = saved;
+    } catch (e) {}
+    try {
+      var savedGoal = Number(localStorage.getItem(GOAL_KEY));
+      if (validGoal(savedGoal)) goal = savedGoal;
+    } catch (e) {}
+    if (memory.date !== today()) memory = { date: today(), count: 0 };
+    return memory.count;
+  }
+
+  function save(count) {
+    memory = { date: today(), count: count };
+    try {
+      localStorage.setItem(KEY, JSON.stringify(memory));
+    } catch (e) {}
+  }
+
+  function render() {
+    var count = load();
+    var percent = Math.min(100, Math.round(count / goal * 100));
+    document.getElementById("count").textContent = count;
+    document.getElementById("target").textContent = goal;
+    document.getElementById("unit").textContent = goal === 1 ? "glass" : "glasses";
+    document.getElementById("progress").textContent = percent + "%";
+    document.getElementById("water").style.height = percent + "%";
+    document.getElementById("minus").setAttribute("aria-disabled", count === 0);
+    document.getElementById("message").textContent =
+      count >= goal ? "Goal reached! 🎉" : (goal - count) + " to go";
+    // Don't overwrite the field while it is being edited
+    if (document.activeElement !== goalInput) goalInput.value = goal;
+  }
+
+  function change(step) {
+    save(Math.max(0, load() + step));
+    render();
+  }
+
+  function setTheme(theme) {
+    var dark = theme === "dark";
+    root.setAttribute("data-theme", theme);
+    themeButton.textContent = dark ? "☀️ Light mode" : "🌙 Dark mode";
+    document.querySelector('meta[name="theme-color"]').content = dark ? "#0f1a24" : "#eef7fd";
+  }
+
+  document.getElementById("plus").addEventListener("click", function () { change(1); });
+  document.getElementById("minus").addEventListener("click", function () { change(-1); });
+
+  themeButton.addEventListener("click", function () {
+    var theme = root.getAttribute("data-theme") === "dark" ? "light" : "dark";
+    setTheme(theme);
+    try {
+      localStorage.setItem(THEME_KEY, theme);
+    } catch (e) {}
+  });
+
+  goalInput.addEventListener("input", function () {
+    var n = Number(goalInput.value);
+    if (!validGoal(n)) return;
+    goal = n;
+    try {
+      localStorage.setItem(GOAL_KEY, n);
+    } catch (e) {}
+    render();
+  });
+
+  // Put the last valid goal back if the field is left empty or invalid
+  goalInput.addEventListener("blur", function () { goalInput.value = goal; });
+  goalInput.addEventListener("keydown", function (e) {
+    if (e.key === "Enter") goalInput.blur();
+  });
+
+  // Refresh when returning to the app, after changes in another tab, and at midnight
+  document.addEventListener("visibilitychange", render);
+  window.addEventListener("pageshow", render);
+  window.addEventListener("storage", render);
+  setInterval(render, 30000);
+
+  setTheme(root.getAttribute("data-theme"));
+  render();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="theme-color" content="#0f1115">
+  <title>Stopwatch</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      height: 100%;
+    }
+
+    body {
+      background: #0f1115;
+      color: #e8eaf0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      -webkit-font-smoothing: antialiased;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    .app {
+      min-height: 100%;
+      min-height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      padding: max(20px, env(safe-area-inset-top)) 16px max(20px, env(safe-area-inset-bottom));
+      max-width: 520px;
+      margin: 0 auto;
+      gap: 24px;
+    }
+
+    .display {
+      text-align: center;
+      font-size: clamp(44px, 14vw, 84px);
+      font-weight: 300;
+      font-variant-numeric: tabular-nums;
+      letter-spacing: 1px;
+      padding: 28px 0 12px;
+      white-space: nowrap;
+    }
+
+    .controls {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+
+    .btn {
+      appearance: none;
+      border: none;
+      border-radius: 16px;
+      min-height: 64px;
+      font-size: 20px;
+      font-weight: 600;
+      color: #e8eaf0;
+      background: #1f2430;
+      cursor: pointer;
+      touch-action: manipulation;
+      transition: transform 0.08s ease, background 0.15s ease, opacity 0.15s ease;
+    }
+
+    .btn:active:not(:disabled) {
+      transform: scale(0.97);
+    }
+
+    .btn:disabled {
+      opacity: 0.35;
+      cursor: default;
+    }
+
+    .btn:focus-visible {
+      outline: 2px solid #5b8cff;
+      outline-offset: 2px;
+    }
+
+    .btn.start {
+      background: #1f8f4e;
+      color: #fff;
+    }
+
+    .btn.pause {
+      background: #b7791f;
+      color: #fff;
+    }
+
+    .btn.lap {
+      background: #2b5fd9;
+      color: #fff;
+    }
+
+    .btn.reset {
+      background: #3a3f4d;
+    }
+
+    .laps {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      background: #171b22;
+      border-radius: 16px;
+      overflow: hidden;
+    }
+
+    .laps-header {
+      display: grid;
+      grid-template-columns: 56px 1fr;
+      padding: 14px 16px;
+      font-size: 13px;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: #7d8596;
+      border-bottom: 1px solid #242a35;
+    }
+
+    .laps-header span:not(:first-child),
+    .lap-row span:not(:first-child) {
+      text-align: right;
+    }
+
+    .lap-list {
+      list-style: none;
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+      max-height: 40vh;
+      flex: 1;
+    }
+
+    .lap-row {
+      display: grid;
+      grid-template-columns: 56px 1fr;
+      padding: 14px 16px;
+      font-size: 17px;
+      font-variant-numeric: tabular-nums;
+      border-bottom: 1px solid #1f2430;
+    }
+
+    .lap-row:first-child {
+      color: #fff;
+    }
+
+    .lap-num {
+      color: #7d8596;
+    }
+
+    .empty {
+      padding: 28px 16px;
+      text-align: center;
+      color: #5c6475;
+      font-size: 15px;
+    }
+
+    @media (min-width: 600px) {
+      .btn {
+        min-height: 72px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main class="app">
+    <div class="display" data-testid="time" role="timer" aria-live="off" id="time">00:00.00</div>
+
+    <div class="controls">
+      <button class="btn start" data-testid="start" id="startBtn">Start</button>
+      <button class="btn pause" data-testid="pause" id="pauseBtn" disabled>Pause</button>
+      <button class="btn lap" data-testid="lap" id="lapBtn" disabled>Lap</button>
+      <button class="btn reset" data-testid="reset" id="resetBtn">Reset</button>
+    </div>
+
+    <section class="laps" aria-label="Lap times">
+      <div class="laps-header">
+        <span>Lap</span>
+        <span>Time</span>
+      </div>
+      <div class="empty" id="empty">No laps yet</div>
+      <ol class="lap-list" id="lapList"></ol>
+    </section>
+  </main>
+
+  <script>
+    (function () {
+      const timeEl = document.getElementById('time');
+      const startBtn = document.getElementById('startBtn');
+      const pauseBtn = document.getElementById('pauseBtn');
+      const lapBtn = document.getElementById('lapBtn');
+      const resetBtn = document.getElementById('resetBtn');
+      const lapList = document.getElementById('lapList');
+      const emptyEl = document.getElementById('empty');
+
+      let running = false;
+      let accumulated = 0;   // ms banked from previous running intervals
+      let startedAt = 0;     // performance.now() when current interval began
+      let rafId = 0;
+      let laps = [];         // { number, lapTime }
+      let lastLapTotal = 0;  // elapsed time at the most recent lap mark
+
+      function currentElapsed() {
+        return running ? accumulated + (performance.now() - startedAt) : accumulated;
+      }
+
+      function pad(n) {
+        return String(n).padStart(2, '0');
+      }
+
+      function formatTime(ms) {
+        const totalCs = Math.floor(ms / 10);
+        const cs = totalCs % 100;
+        const totalSec = Math.floor(totalCs / 100);
+        const s = totalSec % 60;
+        const m = Math.floor(totalSec / 60) % 60;
+        const h = Math.floor(totalSec / 3600);
+        return (h > 0 ? pad(h) + ':' : '') + pad(m) + ':' + pad(s) + '.' + pad(cs);
+      }
+
+      function render() {
+        timeEl.textContent = formatTime(currentElapsed());
+      }
+
+      function tick() {
+        render();
+        if (running) {
+          rafId = requestAnimationFrame(tick);
+        }
+      }
+
+      function updateButtons() {
+        startBtn.disabled = running;
+        pauseBtn.disabled = !running;
+        lapBtn.disabled = !running;
+      }
+
+      function renderLaps() {
+        lapList.textContent = '';
+        const fragment = document.createDocumentFragment();
+
+        // Newest lap on top
+        for (let i = laps.length - 1; i >= 0; i--) {
+          const lap = laps[i];
+
+          const li = document.createElement('li');
+          li.className = 'lap-row';
+          li.setAttribute('data-testid', 'lap-row');
+
+          const num = document.createElement('span');
+          num.className = 'lap-num';
+          num.textContent = lap.number;
+
+          const time = document.createElement('span');
+          time.textContent = formatTime(lap.lapTime);
+
+          li.append(num, time);
+          fragment.appendChild(li);
+        }
+
+        lapList.appendChild(fragment);
+        emptyEl.style.display = laps.length ? 'none' : 'block';
+      }
+
+      function start() {
+        if (running) return;
+        running = true;
+        startedAt = performance.now();
+        updateButtons();
+        cancelAnimationFrame(rafId);
+        rafId = requestAnimationFrame(tick);
+      }
+
+      function pause() {
+        if (!running) return;
+        accumulated += performance.now() - startedAt;
+        running = false;
+        cancelAnimationFrame(rafId);
+        updateButtons();
+        render();
+      }
+
+      function lap() {
+        if (!running) return;
+        const total = currentElapsed();
+        const lapTime = total - lastLapTotal;  // time since previous lap
+        lastLapTotal = total;
+        laps.push({ number: laps.length + 1, lapTime: lapTime });
+        renderLaps();
+      }
+
+      function reset() {
+        running = false;
+        cancelAnimationFrame(rafId);
+        accumulated = 0;
+        startedAt = 0;
+        laps = [];
+        lastLapTotal = 0;
+        updateButtons();
+        render();
+        renderLaps();
+      }
+
+      startBtn.addEventListener('click', start);
+      pauseBtn.addEventListener('click', pause);
+      lapBtn.addEventListener('click', lap);
+      resetBtn.addEventListener('click', reset);
+
+      // Keyboard shortcuts for desktop convenience
+      document.addEventListener('keydown', function (e) {
+        if (e.target.tagName === 'BUTTON' && (e.key === 'Enter' || e.key === ' ')) return;
+        if (e.code === 'Space') {
+          e.preventDefault();
+          running ? pause() : start();
+        } else if (e.key === 'l' || e.key === 'L') {
+          lap();
+        } else if (e.key === 'r' || e.key === 'R') {
+          reset();
+        }
+      });
+
+      updateButtons();
+      render();
+      renderLaps();
+    })();
+  </script>
+</body>
+</html>

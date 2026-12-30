@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kilometres, Metres and Miles</title>
+<style>
+  :root {
+    color-scheme: light;
+    --bg: #eef2f7;
+    --card: #ffffff;
+    --text: #17212f;
+    --muted: #566274;
+    --border: #8592a6;
+    --accent: #1d5fd1;
+    --error: #b3261e;
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #10151d;
+    --card: #1b232f;
+    --text: #eef2f7;
+    --muted: #a5b1c2;
+    --border: #66748a;
+    --accent: #7fb0ff;
+    --error: #ff9d95;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    padding: 24px 16px;
+    background: var(--bg);
+    color: var(--text);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  main {
+    max-width: 420px;
+    margin: 0 auto;
+    padding: 24px 20px;
+    background: var(--card);
+    border-radius: 16px;
+    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.1);
+  }
+  header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 12px;
+    margin-bottom: 8px;
+  }
+  h1 { margin: 0; font-size: 1.4rem; }
+  p { margin: 0; color: var(--muted); font-size: 0.95rem; }
+  label { display: block; margin: 20px 0 6px; font-weight: 600; }
+  input {
+    width: 100%;
+    padding: 14px;
+    font: inherit;
+    font-size: 1.5rem;
+    color: var(--text);
+    background: transparent;
+    border: 2px solid var(--border);
+    border-radius: 10px;
+  }
+  input:focus {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+    border-color: var(--accent);
+  }
+  input[aria-invalid="true"] { border-color: var(--error); }
+  button {
+    min-height: 44px;
+    padding: 8px 14px;
+    font: inherit;
+    font-size: 0.95rem;
+    color: var(--text);
+    background: transparent;
+    border: 2px solid var(--border);
+    border-radius: 10px;
+    cursor: pointer;
+    touch-action: manipulation;
+  }
+  button:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  #message {
+    min-height: 1.4em;
+    margin-top: 12px;
+    color: var(--error);
+  }
+</style>
+<script>
+  // Runs before the page is drawn, so the wrong theme never flashes.
+  (function () {
+    let theme = null;
+    try { theme = localStorage.getItem("theme"); } catch (e) {}
+    if (theme !== "dark" && theme !== "light") {
+      theme = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+    }
+    document.documentElement.dataset.theme = theme;
+  })();
+</script>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Distance converter</h1>
+    <button id="theme" data-testid="theme" type="button">Dark mode</button>
+  </header>
+  <p>Type in any box to update the other two.</p>
+
+  <label for="km">Kilometres (km)</label>
+  <input id="km" data-testid="km" type="text" inputmode="decimal"
+         autocomplete="off" placeholder="0" aria-describedby="message">
+
+  <label for="m">Metres (m)</label>
+  <input id="m" data-testid="m" type="text" inputmode="decimal"
+         autocomplete="off" placeholder="0" aria-describedby="message">
+
+  <label for="miles">Miles (mi)</label>
+  <input id="miles" data-testid="miles" type="text" inputmode="decimal"
+         autocomplete="off" placeholder="0" aria-describedby="message">
+
+  <p id="message" role="status"></p>
+  <p>1 mile = 1.609344 km = 1609.344 m</p>
+</main>
+
+<script>
+  // Each box, with the number of metres in one of its units.
+  const units = [
+    { input: document.getElementById("km"), metres: 1000 },
+    { input: document.getElementById("m"), metres: 1 },
+    { input: document.getElementById("miles"), metres: 1609.344 }
+  ];
+  const message = document.getElementById("message");
+
+  // Returns a number, or NaN if the text is not a valid number.
+  function parse(text) {
+    let s = text.trim().replace(/\u2212/g, "-");
+    if (/^[+-]?\d{1,3}(,\d{3})+\.\d*$/.test(s) ||
+        /^[+-]?[1-9]\d{0,2}(,\d{3}){2,}$/.test(s)) {
+      s = s.replace(/,/g, "");   // commas as thousands separators
+    } else {
+      s = s.replace(",", ".");   // single comma as decimal separator
+    }
+    if (!/^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i.test(s)) return NaN;
+    return Number(s);
+  }
+
+  function format(n) {
+    if (n === 0) return "0";
+    const size = Math.abs(n);
+    // Keep small values meaningful instead of rounding them to zero.
+    if (size < 0.01 || size >= 1e15) return String(Number(n.toPrecision(6)));
+    return String(Number(n.toFixed(4)));
+  }
+
+  function update(source) {
+    const others = units.filter(unit => unit !== source);
+    message.textContent = "";
+    units.forEach(unit => unit.input.removeAttribute("aria-invalid"));
+
+    const text = source.input.value.trim();
+    // Empty or only partly typed, such as "-" or "."
+    if (/^[+\-\u2212]?[.,]?$/.test(text)) {
+      others.forEach(unit => { unit.input.value = ""; });
+      return;
+    }
+
+    const metres = parse(text) * source.metres;
+    if (!Number.isFinite(metres)) {
+      others.forEach(unit => { unit.input.value = ""; });
+      source.input.setAttribute("aria-invalid", "true");
+      message.textContent = "Please enter a valid number.";
+      return;
+    }
+    others.forEach(unit => {
+      unit.input.value = format(metres / unit.metres);
+    });
+  }
+
+  units.forEach(unit => {
+    unit.input.addEventListener("input", () => update(unit));
+  });
+
+  // Theme button: the label names the mode a tap switches to.
+  const root = document.documentElement;
+  const themeButton = document.getElementById("theme");
+
+  function showThemeLabel() {
+    themeButton.textContent =
+      root.dataset.theme === "dark" ? "Light mode" : "Dark mode";
+  }
+
+  themeButton.addEventListener("click", () => {
+    const next = root.dataset.theme === "dark" ? "light" : "dark";
+    root.dataset.theme = next;
+    showThemeLabel();
+    // Storage can be blocked, e.g. in some private windows.
+    try { localStorage.setItem("theme", next); } catch (e) {}
+  });
+
+  showThemeLabel();
+</script>
+</body>
+</html>

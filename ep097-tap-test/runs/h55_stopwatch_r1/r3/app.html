@@ -1,0 +1,448 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#111111" id="theme-color-meta">
+  <title>Stopwatch</title>
+  <script>
+    // Apply saved theme before first paint to avoid a flash of the wrong theme.
+    (function () {
+      var saved = null;
+      try { saved = localStorage.getItem('stopwatch-theme'); } catch (e) {}
+      if (saved === 'light' || saved === 'dark') {
+        document.documentElement.setAttribute('data-theme', saved);
+      }
+    })();
+  </script>
+  <style>
+    :root {
+      --bg: #111;
+      --fg: #f5f5f5;
+      --muted: #888;
+      --empty: #666;
+      --lap-num: #aaa;
+      --border: #2a2a2e;
+      --btn-reset-bg: #3a3a3f;
+      --btn-reset-fg: #fff;
+      --toggle-bg: #222226;
+      --toggle-fg: #ddd;
+      --toggle-border: #3a3a3f;
+      color-scheme: dark;
+    }
+
+    :root[data-theme="light"] {
+      --bg: #f4f4f6;
+      --fg: #111;
+      --muted: #6b6b73;
+      --empty: #8a8a92;
+      --lap-num: #555;
+      --border: #d8d8de;
+      --btn-reset-bg: #d9d9df;
+      --btn-reset-fg: #111;
+      --toggle-bg: #ffffff;
+      --toggle-fg: #222;
+      --toggle-border: #cfcfd6;
+      color-scheme: light;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      height: 100%;
+    }
+
+    html {
+      background: var(--bg);
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      background: var(--bg);
+      color: var(--fg);
+      display: flex;
+      justify-content: center;
+      min-height: 100vh;
+      min-height: 100dvh;
+      -webkit-user-select: none;
+      user-select: none;
+      -webkit-tap-highlight-color: transparent;
+      overscroll-behavior: none;
+      transition: background 0.2s ease, color 0.2s ease;
+    }
+
+    .app {
+      width: 100%;
+      max-width: 480px;
+      height: 100vh;
+      height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      padding: calc(env(safe-area-inset-top) + 16px) 16px calc(env(safe-area-inset-bottom) + 16px);
+      gap: 20px;
+    }
+
+    .topbar {
+      display: flex;
+      justify-content: flex-end;
+    }
+
+    .theme-toggle {
+      font: inherit;
+      font-size: 0.9rem;
+      font-weight: 600;
+      min-height: 40px;
+      padding: 0 14px;
+      border-radius: 999px;
+      border: 1px solid var(--toggle-border);
+      background: var(--toggle-bg);
+      color: var(--toggle-fg);
+      cursor: pointer;
+      touch-action: manipulation;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: transform 0.08s ease, background 0.2s ease, color 0.2s ease;
+    }
+
+    .theme-toggle:active {
+      transform: scale(0.96);
+    }
+
+    .theme-toggle:focus-visible {
+      outline: 3px solid #2f6fed;
+      outline-offset: 3px;
+    }
+
+    .display {
+      text-align: center;
+      padding: 8px 0 8px;
+    }
+
+    .time {
+      font-size: clamp(3rem, 18vw, 5.5rem);
+      font-weight: 300;
+      font-variant-numeric: tabular-nums;
+      letter-spacing: 0.02em;
+      line-height: 1.1;
+      white-space: nowrap;
+    }
+
+    .controls {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+
+    button {
+      font: inherit;
+      font-size: 1.15rem;
+      font-weight: 600;
+      min-height: 64px;
+      border: none;
+      border-radius: 16px;
+      cursor: pointer;
+      touch-action: manipulation;
+      transition: transform 0.08s ease, opacity 0.2s ease, background 0.2s ease;
+      color: #fff;
+    }
+
+    .controls button:active:not(:disabled) {
+      transform: scale(0.97);
+    }
+
+    .controls button:disabled {
+      opacity: 0.35;
+      cursor: not-allowed;
+    }
+
+    .controls button:focus-visible {
+      outline: 3px solid var(--fg);
+      outline-offset: 3px;
+    }
+
+    .btn-start { background: #1fa855; }
+    .btn-pause { background: #d99a1a; }
+    .btn-lap   { background: #2f6fed; }
+    .btn-reset { background: var(--btn-reset-bg); color: var(--btn-reset-fg); }
+
+    .laps-section {
+      display: flex;
+      flex-direction: column;
+      flex: 1;
+      min-height: 0;
+    }
+
+    .laps-header {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      padding: 0 16px 8px;
+      font-size: 0.8rem;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--muted);
+    }
+
+    .laps-header span:last-child {
+      text-align: right;
+    }
+
+    .laps {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+      list-style: none;
+      border-top: 1px solid var(--border);
+    }
+
+    .lap-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      align-items: center;
+      padding: 14px 16px;
+      border-bottom: 1px solid var(--border);
+      font-variant-numeric: tabular-nums;
+      font-size: 1.05rem;
+    }
+
+    .lap-row .lap-num {
+      color: var(--lap-num);
+    }
+
+    .lap-row .lap-time {
+      text-align: right;
+      font-weight: 600;
+    }
+
+    .empty {
+      text-align: center;
+      color: var(--empty);
+      padding: 32px 16px;
+      font-size: 0.95rem;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      button, .theme-toggle, body { transition: none; }
+    }
+  </style>
+</head>
+<body>
+  <main class="app">
+    <div class="topbar">
+      <button type="button" class="theme-toggle" data-testid="theme" aria-label="Switch to light mode">
+        <span class="theme-icon" aria-hidden="true">☀</span>
+        <span class="theme-label">Light</span>
+      </button>
+    </div>
+
+    <section class="display">
+      <div class="time" data-testid="time" aria-live="off">00:00.00</div>
+    </section>
+
+    <section class="controls">
+      <button type="button" class="btn-start" data-testid="start">Start</button>
+      <button type="button" class="btn-pause" data-testid="pause" disabled>Pause</button>
+      <button type="button" class="btn-lap" data-testid="lap" disabled>Lap</button>
+      <button type="button" class="btn-reset" data-testid="reset">Reset</button>
+    </section>
+
+    <section class="laps-section">
+      <div class="laps-header">
+        <span>Lap</span>
+        <span>Lap time</span>
+      </div>
+      <ol class="laps" id="laps" aria-label="Lap times">
+      </ol>
+      <div class="empty" id="empty">No laps recorded yet</div>
+    </section>
+  </main>
+
+  <script>
+    (function () {
+      const timeEl   = document.querySelector('[data-testid="time"]');
+      const startBtn = document.querySelector('[data-testid="start"]');
+      const pauseBtn = document.querySelector('[data-testid="pause"]');
+      const resetBtn = document.querySelector('[data-testid="reset"]');
+      const lapBtn   = document.querySelector('[data-testid="lap"]');
+      const themeBtn = document.querySelector('[data-testid="theme"]');
+      const lapList  = document.getElementById('laps');
+      const emptyEl  = document.getElementById('empty');
+      const metaTheme = document.getElementById('theme-color-meta');
+
+      const THEME_KEY = 'stopwatch-theme';
+
+      let running = false;
+      let accumulated = 0;   // ms accumulated from completed run segments
+      let segmentStart = 0;  // performance.now() when current run segment began
+      let lapCount = 0;
+      let lastLapTotal = 0;  // total elapsed at the previous lap mark
+      let rafId = null;
+
+      /* ---------- Theme ---------- */
+
+      function getStoredTheme() {
+        try {
+          const v = localStorage.getItem(THEME_KEY);
+          return v === 'light' || v === 'dark' ? v : null;
+        } catch (e) {
+          return null;
+        }
+      }
+
+      function storeTheme(theme) {
+        try {
+          localStorage.setItem(THEME_KEY, theme);
+        } catch (e) {
+          // Storage unavailable (e.g. private mode); choice just won't persist.
+        }
+      }
+
+      function currentTheme() {
+        return document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark';
+      }
+
+      function applyTheme(theme) {
+        document.documentElement.setAttribute('data-theme', theme);
+        const isLight = theme === 'light';
+        // Button shows the mode you will switch to.
+        themeBtn.querySelector('.theme-icon').textContent = isLight ? '☾' : '☀';
+        themeBtn.querySelector('.theme-label').textContent = isLight ? 'Dark' : 'Light';
+        themeBtn.setAttribute('aria-label', isLight ? 'Switch to dark mode' : 'Switch to light mode');
+        themeBtn.setAttribute('aria-pressed', isLight ? 'true' : 'false');
+        if (metaTheme) {
+          metaTheme.setAttribute('content', isLight ? '#f4f4f6' : '#111111');
+        }
+      }
+
+      themeBtn.addEventListener('click', function () {
+        const next = currentTheme() === 'light' ? 'dark' : 'light';
+        applyTheme(next);
+        storeTheme(next);
+      });
+
+      /* ---------- Stopwatch ---------- */
+
+      function now() {
+        return performance.now();
+      }
+
+      function elapsed() {
+        return accumulated + (running ? now() - segmentStart : 0);
+      }
+
+      function pad(n, len = 2) {
+        return String(n).padStart(len, '0');
+      }
+
+      // Formats milliseconds as [H:]MM:SS.cc
+      function format(ms) {
+        const totalCs = Math.floor(ms / 10);
+        const cs = totalCs % 100;
+        const totalSec = Math.floor(totalCs / 100);
+        const s = totalSec % 60;
+        const m = Math.floor(totalSec / 60) % 60;
+        const h = Math.floor(totalSec / 3600);
+        return (h > 0 ? h + ':' : '') + pad(m) + ':' + pad(s) + '.' + pad(cs);
+      }
+
+      function renderTime() {
+        timeEl.textContent = format(elapsed());
+      }
+
+      function loop() {
+        renderTime();
+        rafId = requestAnimationFrame(loop);
+      }
+
+      function stopLoop() {
+        if (rafId !== null) {
+          cancelAnimationFrame(rafId);
+          rafId = null;
+        }
+      }
+
+      function updateButtons() {
+        startBtn.disabled = running;
+        pauseBtn.disabled = !running;
+        lapBtn.disabled = !running;
+        resetBtn.disabled = false;
+      }
+
+      function updateEmpty() {
+        emptyEl.style.display = lapCount === 0 ? 'block' : 'none';
+      }
+
+      function start() {
+        if (running) return;
+        running = true;
+        segmentStart = now();
+        stopLoop();
+        loop();
+        updateButtons();
+      }
+
+      function pause() {
+        if (!running) return;
+        accumulated += now() - segmentStart;
+        running = false;
+        stopLoop();
+        renderTime();
+        updateButtons();
+      }
+
+      function lap() {
+        if (!running) return;
+        const total = elapsed();
+        const lapTime = total - lastLapTotal;   // this lap's own duration
+        lastLapTotal = total;
+        lapCount += 1;
+
+        const li = document.createElement('li');
+        li.className = 'lap-row';
+        li.setAttribute('data-testid', 'lap-row');
+
+        const num = document.createElement('span');
+        num.className = 'lap-num';
+        num.textContent = 'Lap ' + lapCount;
+
+        const timeSpan = document.createElement('span');
+        timeSpan.className = 'lap-time';
+        timeSpan.textContent = format(lapTime);
+
+        li.append(num, timeSpan);
+        lapList.prepend(li);   // newest lap at the top
+        updateEmpty();
+      }
+
+      function reset() {
+        running = false;
+        accumulated = 0;
+        segmentStart = 0;
+        lapCount = 0;
+        lastLapTotal = 0;
+        stopLoop();
+        lapList.innerHTML = '';
+        renderTime();
+        updateButtons();
+        updateEmpty();
+      }
+
+      startBtn.addEventListener('click', start);
+      pauseBtn.addEventListener('click', pause);
+      lapBtn.addEventListener('click', lap);
+      resetBtn.addEventListener('click', reset);
+
+      // Initial render
+      applyTheme(currentTheme());
+      renderTime();
+      updateButtons();
+      updateEmpty();
+    })();
+  </script>
+</body>
+</html>

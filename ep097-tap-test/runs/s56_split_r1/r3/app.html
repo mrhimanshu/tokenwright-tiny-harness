@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trip Split</title>
+<style>
+  * { box-sizing: border-box; }
+  :root { color-scheme: light; --bg: #f2f4f7; --card: #fff; --text: #1d2433; --muted: #5f6b7d; --border: #ccd2dc; --line: #eef0f4; --soft: #eef0f4; --pos: #087f3e; --neg: #c02626; }
+  :root.dark { color-scheme: dark; --bg: #10141c; --card: #1b212c; --text: #e8ecf3; --muted: #a3aec0; --border: #3b4558; --line: #2b3342; --soft: #2b3342; --pos: #4ade80; --neg: #f87171; }
+  body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); }
+  main { max-width: 480px; margin: 0 auto; padding: 16px; }
+  header { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin: 4px 0 16px; }
+  h1 { font-size: 1.5rem; margin: 0; }
+  h2 { font-size: 1.05rem; margin: 0 0 10px; }
+  section { background: var(--card); border-radius: 14px; padding: 16px; margin-bottom: 14px; box-shadow: 0 1px 3px #0001; }
+  label { display: block; font-size: .85rem; margin-bottom: 10px; color: var(--muted); }
+  input { display: block; width: 100%; min-width: 0; margin-top: 4px; padding: 12px; font-size: 16px; border: 1px solid var(--border); border-radius: 10px; background: var(--card); color: var(--text); }
+  button { font: inherit; border: 0; border-radius: 10px; padding: 12px 16px; background: #2563eb; color: #fff; font-weight: 600; cursor: pointer; }
+  .wide { width: 100%; }
+  .row { display: flex; gap: 8px; align-items: center; }
+  .row input { margin: 0; flex: 1; }
+  ul { list-style: none; margin: 0; padding: 0; }
+  li { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+  li:first-child { border-top: 0; }
+  li > span:first-child { min-width: 0; }
+  small { display: block; color: var(--muted); }
+  .pos { color: var(--pos); font-weight: 700; text-align: right; }
+  .neg { color: var(--neg); font-weight: 700; text-align: right; }
+  .zero { color: var(--muted); text-align: right; }
+  .del, .theme { background: var(--soft); color: var(--text); min-width: 44px; min-height: 44px; padding: 8px 12px; flex: none; }
+  .link { background: none; color: var(--neg); width: 100%; }
+  .error { color: var(--neg); margin: 0 0 8px; font-size: .9rem; }
+  .muted { color: var(--muted); font-size: .9rem; margin: 8px 0 0; }
+</style>
+<script>
+  // Apply the theme before the page is drawn, to avoid a flash of the wrong colors
+  (function () {
+    var choice = null;
+    try { choice = localStorage.getItem("tripSplit.theme"); } catch (e) {}
+    var dark = choice ? choice === "dark" : !!(window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches);
+    document.documentElement.classList.toggle("dark", dark);
+  })();
+</script>
+</head>
+<body>
+<main>
+  <header>
+    <h1>🧳 Trip Split</h1>
+    <button class="theme" data-testid="theme" id="theme" type="button"></button>
+  </header>
+
+  <section>
+    <h2>Add a payment</h2>
+    <form id="form" novalidate>
+      <label>Who paid?
+        <input data-testid="payer" id="payer" list="names" autocomplete="off" maxlength="40" placeholder="Name">
+      </label>
+      <label>How much?
+        <input data-testid="amount" id="amount" inputmode="decimal" autocomplete="off" placeholder="0.00">
+      </label>
+      <label>What for? (optional)
+        <input data-testid="what" id="what" autocomplete="off" maxlength="80" placeholder="Dinner, gas, hotel…">
+      </label>
+      <p class="error" id="error" role="alert"></p>
+      <button class="wide" data-testid="add" type="submit">Add</button>
+    </form>
+    <datalist id="names"></datalist>
+  </section>
+
+  <section>
+    <h2>Payments</h2>
+    <ul id="payments"></ul>
+  </section>
+
+  <section>
+    <h2>Friends</h2>
+    <form id="friendForm" class="row">
+      <input id="friend" autocomplete="off" maxlength="40" placeholder="Friend who hasn't paid" aria-label="Friend's name">
+      <button type="submit">Add friend</button>
+    </form>
+    <p class="muted">The total is split equally among everyone listed below.</p>
+  </section>
+
+  <section>
+    <h2>Balances</h2>
+    <p class="muted" id="summary"></p>
+    <ul id="balances"></ul>
+  </section>
+
+  <section>
+    <h2>How to settle up</h2>
+    <ul id="settle"></ul>
+  </section>
+
+  <button class="link" id="reset" type="button">Start a new trip</button>
+</main>
+
+<script>
+(function () {
+  "use strict";
+  var KEY = "tripSplit.v1";
+  var state = { people: [], expenses: [], friends: [] };
+  try {
+    var saved = JSON.parse(localStorage.getItem(KEY));
+    if (saved && Array.isArray(saved.people) && Array.isArray(saved.expenses)) {
+      state = saved;
+      // Data from the earlier version: people without payments were added as friends
+      if (!Array.isArray(state.friends)) {
+        state.friends = state.people.filter(function (name) { return !hasPaid(name); });
+      }
+    }
+  } catch (e) {}
+
+  function $(id) { return document.getElementById(id); }
+  function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {} }
+  function money(cents) { return (Math.abs(cents) / 100).toFixed(2); }
+  function clean(s) { return s.trim().replace(/\s+/g, " "); }
+  function hasPaid(name) { return state.expenses.some(function (e) { return e.payer === name; }); }
+
+  function person(name) {
+    var found = state.people.find(function (p) { return p.toLowerCase() === name.toLowerCase(); });
+    if (found) return found;
+    state.people.push(name);
+    return name;
+  }
+
+  function keepAsFriend(name) {
+    if (state.friends.indexOf(name) < 0) state.friends.push(name);
+  }
+
+  function without(list, name) {
+    return list.filter(function (n) { return n !== name; });
+  }
+
+  function removePayment(index) {
+    var name = state.expenses.splice(index, 1)[0].payer;
+    if (!hasPaid(name) && state.friends.indexOf(name) < 0) state.people = without(state.people, name);
+  }
+
+  function parseCents(text) {
+    var s = text.replace(/[\s$€£¥]/g, "");
+    if (/^\d{1,3}(,\d{3})+(\.\d*)?$/.test(s)) s = s.replace(/,/g, "");
+    else if (/^\d{1,3}(\.\d{3})+,\d*$/.test(s)) s = s.replace(/\./g, "").replace(",", ".");
+    else s = s.replace(",", ".");
+    if (!/^(\d+(\.\d{0,2})?|\.\d{1,2})$/.test(s)) return null;
+    var cents = Math.round(Number(s) * 100);
+    return cents <= 100000000000 ? cents : null;
+  }
+
+  function balances() {
+    var list = state.people.map(function (name) { return { name: name, paid: 0 }; });
+    var total = 0;
+    state.expenses.forEach(function (e) {
+      total += e.cents;
+      list.find(function (p) { return p.name === e.payer; }).paid += e.cents;
+    });
+    if (!list.length) return { list: list, total: 0 };
+    var share = Math.floor(total / list.length);
+    var extra = total - share * list.length;
+    // Leftover cents go to the biggest payers' shares, one each
+    list.slice().sort(function (a, b) { return b.paid - a.paid; }).forEach(function (p, i) {
+      p.balance = p.paid - share - (i < extra ? 1 : 0);
+    });
+    return { list: list, total: total };
+  }
+
+  function el(tag, text, cls) {
+    var n = document.createElement(tag);
+    if (text !== undefined) n.textContent = text;
+    if (cls) n.className = cls;
+    return n;
+  }
+
+  function item(title, sub) {
+    var li = el("li"), left = el("span", title);
+    if (sub) left.appendChild(el("small", sub));
+    li.appendChild(left);
+    return li;
+  }
+
+  function deleteButton(label, action) {
+    var b = el("button", "✕", "del");
+    b.type = "button";
+    b.setAttribute("aria-label", label);
+    b.onclick = function () { action(); save(); render(); };
+    return b;
+  }
+
+  function render() {
+    var result = balances(), list = result.list;
+    ["balances", "settle", "payments", "names"].forEach(function (id) { $(id).textContent = ""; });
+    $("summary").textContent = list.length
+      ? "Total " + money(result.total) + " · " + list.length + (list.length === 1 ? " person" : " people") +
+        " · about " + money(Math.round(result.total / list.length)) + " each"
+      : "No one added yet.";
+
+    state.expenses.forEach(function (e, i) {
+      var li = item(e.payer + " paid " + money(e.cents), e.what);
+      li.setAttribute("data-testid", "payment");
+      var button = deleteButton("Remove payment of " + money(e.cents) + " by " + e.payer, function () { removePayment(i); });
+      button.setAttribute("data-testid", "remove");
+      li.appendChild(button);
+      $("payments").appendChild(li);
+    });
+    if (!state.expenses.length) $("payments").appendChild(item("No payments yet."));
+
+    list.forEach(function (p) {
+      var li = item(p.name, "Paid " + money(p.paid));
+      li.setAttribute("data-testid", "balance");
+      li.setAttribute("data-name", p.name);
+      li.setAttribute("data-amount", (p.balance / 100).toFixed(2));
+      var right = el("span",
+        p.balance > 0 ? "gets back " + money(p.balance) : p.balance < 0 ? "owes " + money(p.balance) : "all even",
+        p.balance > 0 ? "pos" : p.balance < 0 ? "neg" : "zero");
+      right.style.marginLeft = "auto";
+      li.appendChild(right);
+      if (!hasPaid(p.name)) li.appendChild(deleteButton("Remove " + p.name, function () {
+        state.people = without(state.people, p.name);
+        state.friends = without(state.friends, p.name);
+      }));
+      $("balances").appendChild(li);
+      var option = el("option");
+      option.value = p.name;
+      $("names").appendChild(option);
+    });
+
+    var owe = [], get = [];
+    list.forEach(function (p) {
+      if (p.balance < 0) owe.push({ name: p.name, v: -p.balance });
+      if (p.balance > 0) get.push({ name: p.name, v: p.balance });
+    });
+    function bySize(a, b) { return b.v - a.v; }
+    while (owe.length && get.length) {
+      owe.sort(bySize); get.sort(bySize);
+      var pay = Math.min(owe[0].v, get[0].v);
+      var row = item(owe[0].name + " pays " + get[0].name);
+      row.appendChild(el("strong", money(pay)));
+      $("settle").appendChild(row);
+      owe[0].v -= pay; get[0].v -= pay;
+      if (!owe[0].v) owe.shift();
+      if (!get[0].v) get.shift();
+    }
+    if (!$("settle").children.length) $("settle").appendChild(item("Nothing to settle."));
+  }
+
+  $("form").onsubmit = function (event) {
+    event.preventDefault();
+    var name = clean($("payer").value), cents = parseCents($("amount").value);
+    if (!name) { $("error").textContent = "Enter who paid."; $("payer").focus(); return; }
+    if (cents === null) { $("error").textContent = "Enter a valid amount, like 25 or 12.50."; $("amount").focus(); return; }
+    name = person(name);
+    if (cents > 0) state.expenses.push({ payer: name, cents: cents, what: clean($("what").value) });
+    else keepAsFriend(name);
+    $("error").textContent = "";
+    $("form").reset();
+    save(); render();
+  };
+
+  $("friendForm").onsubmit = function (event) {
+    event.preventDefault();
+    var name = clean($("friend").value);
+    if (!name) return;
+    keepAsFriend(person(name));
+    $("friendForm").reset();
+    save(); render();
+  };
+
+  var armed = null;
+  function disarm() { clearTimeout(armed); armed = null; $("reset").textContent = "Start a new trip"; }
+  $("reset").onclick = function () {
+    if (!armed) {
+      $("reset").textContent = "Tap again to erase everything";
+      armed = setTimeout(disarm, 3000);
+      return;
+    }
+    disarm();
+    state = { people: [], expenses: [], friends: [] };
+    save(); render();
+  };
+
+  var root = document.documentElement;
+  function labelTheme() {
+    var dark = root.classList.contains("dark");
+    $("theme").textContent = dark ? "☀️ Light" : "🌙 Dark";
+    $("theme").setAttribute("aria-label", dark ? "Switch to light mode" : "Switch to dark mode");
+  }
+  $("theme").onclick = function () {
+    var dark = root.classList.toggle("dark");
+    try { localStorage.setItem("tripSplit.theme", dark ? "dark" : "light"); } catch (e) {}
+    labelTheme();
+  };
+
+  labelTheme();
+  render();
+})();
+</script>
+</body>
+</html>

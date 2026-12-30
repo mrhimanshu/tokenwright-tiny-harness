@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Stopwatch</title>
+<script>
+  // Runs before the page is drawn, to avoid a flash of the wrong theme
+  (() => {
+    let theme = null;
+    try { theme = localStorage.getItem('stopwatch-theme'); } catch (e) {}
+    if (theme !== 'light' && theme !== 'dark') {
+      theme = window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    }
+    document.documentElement.dataset.theme = theme;
+  })();
+</script>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  :root {
+    color-scheme: light;
+    --bg: #f7f8fa;
+    --text: #15171c;
+    --line: #dce0e7;
+    --button: #596170;
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #0f1115;
+    --text: #f2f3f5;
+    --line: #2a2e37;
+    --button: #353a45;
+  }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  main {
+    max-width: 420px;
+    height: 100vh;
+    height: 100dvh;
+    margin: 0 auto;
+    padding: max(16px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom));
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+  }
+  .time {
+    text-align: center;
+    font-size: clamp(2.5rem, 15vw, 4rem);
+    font-weight: 300;
+    font-variant-numeric: tabular-nums;
+    padding: 12px 0 24px;
+    white-space: nowrap;
+  }
+  .buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  button {
+    min-height: 60px;
+    border: 0;
+    border-radius: 14px;
+    font: inherit;
+    font-size: 1.15rem;
+    font-weight: 600;
+    color: #fff;
+    background: var(--button);
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+    cursor: pointer;
+  }
+  button:active:not(:disabled) { filter: brightness(1.3); }
+  button:disabled { opacity: .35; cursor: default; }
+  .start { background: #1f8a4c; }
+  .pause { background: #a86500; }
+  .lap { background: #2866c7; }
+  .theme {
+    align-self: flex-end;
+    flex-shrink: 0;
+    min-height: 44px;
+    padding: 0 16px;
+    font-size: .95rem;
+    background: transparent;
+    color: var(--text);
+    border: 1px solid var(--line);
+  }
+  ol {
+    list-style: none;
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    font-variant-numeric: tabular-nums;
+  }
+  li {
+    display: flex;
+    justify-content: space-between;
+    padding: 12px 4px;
+    border-bottom: 1px solid var(--line);
+  }
+</style>
+</head>
+<body>
+<main>
+  <button type="button" class="theme" data-testid="theme"></button>
+  <div class="time" data-testid="time" role="timer">00:00.00</div>
+  <div class="buttons">
+    <button type="button" class="start" data-testid="start">Start</button>
+    <button type="button" class="pause" data-testid="pause" disabled>Pause</button>
+    <button type="button" class="lap" data-testid="lap" disabled>Lap</button>
+    <button type="button" data-testid="reset" disabled>Reset</button>
+  </div>
+  <ol aria-label="Lap times" reversed></ol>
+</main>
+<script>
+  const $ = id => document.querySelector(`[data-testid="${id}"]`);
+  const display = $('time'), startBtn = $('start'), pauseBtn = $('pause'),
+        lapBtn = $('lap'), resetBtn = $('reset'), themeBtn = $('theme'),
+        list = document.querySelector('ol');
+  const root = document.documentElement;
+
+  let running = false;
+  let saved = 0;      // ms accumulated before the current run
+  let startedAt = 0;  // timestamp of the current run
+  let lastLap = 0;    // total at the previous lap, in centiseconds
+  let lapCount = 0;
+  let frame = 0;
+
+  // The button names the mode you will switch to
+  function labelTheme() {
+    themeBtn.textContent = root.dataset.theme === 'dark' ? '☀️ Light mode' : '🌙 Dark mode';
+  }
+
+  themeBtn.addEventListener('click', () => {
+    root.dataset.theme = root.dataset.theme === 'dark' ? 'light' : 'dark';
+    try { localStorage.setItem('stopwatch-theme', root.dataset.theme); } catch (e) {}
+    labelTheme();
+  });
+  labelTheme();
+
+  // Date.now keeps counting while the phone is locked or the tab is hidden
+  const elapsed = () => saved + (running ? Date.now() - startedAt : 0);
+  const centis = () => Math.floor(elapsed() / 10);
+
+  function format(cs) {
+    const pad = n => String(n).padStart(2, '0');
+    const h = Math.floor(cs / 360000);
+    const m = Math.floor(cs / 6000) % 60;
+    const s = Math.floor(cs / 100) % 60;
+    return (h ? h + ':' : '') + `${pad(m)}:${pad(s)}.${pad(cs % 100)}`;
+  }
+
+  function render() {
+    display.textContent = format(centis());
+  }
+
+  function tick() {
+    render();
+    if (running) frame = requestAnimationFrame(tick);
+  }
+
+  function updateButtons() {
+    startBtn.disabled = running;
+    startBtn.textContent = !running && saved > 0 ? 'Resume' : 'Start';
+    pauseBtn.disabled = !running;
+    lapBtn.disabled = !running;
+    resetBtn.disabled = !running && saved === 0 && lapCount === 0;
+  }
+
+  startBtn.addEventListener('click', () => {
+    if (running) return;
+    startedAt = Date.now();
+    running = true;
+    updateButtons();
+    tick();
+  });
+
+  pauseBtn.addEventListener('click', () => {
+    if (!running) return;
+    saved = elapsed();
+    running = false;
+    cancelAnimationFrame(frame);
+    render();
+    updateButtons();
+  });
+
+  lapBtn.addEventListener('click', () => {
+    if (!running) return;
+    const total = centis();
+    const row = document.createElement('li');
+    row.dataset.testid = 'lap-row';
+    for (const text of ['Lap ' + ++lapCount, format(total - lastLap)]) {
+      const cell = document.createElement('span');
+      cell.textContent = text;
+      row.append(cell, ' ');
+    }
+    lastLap = total;
+    list.prepend(row);
+    list.scrollTop = 0;
+  });
+
+  resetBtn.addEventListener('click', () => {
+    running = false;
+    cancelAnimationFrame(frame);
+    saved = lastLap = lapCount = 0;
+    list.replaceChildren();
+    render();
+    updateButtons();
+  });
+</script>
+</body>
+</html>

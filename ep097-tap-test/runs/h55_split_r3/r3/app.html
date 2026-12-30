@@ -1,0 +1,548 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>Trip Split</title>
+<script>
+  // Apply saved theme before the page paints to avoid a flash of the wrong theme.
+  (function () {
+    var t = null;
+    try { t = localStorage.getItem('tripSplit.theme'); } catch (e) {}
+    if (t !== 'light' && t !== 'dark') {
+      t = (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light';
+    }
+    document.documentElement.setAttribute('data-theme', t);
+  })();
+</script>
+<style>
+  :root {
+    --bg: #f4f6f8;
+    --card: #ffffff;
+    --text: #1d2733;
+    --muted: #6b7785;
+    --accent: #2563eb;
+    --pos: #15803d;
+    --neg: #b91c1c;
+    --border: #d9dee5;
+    --danger: #dc2626;
+    --chip: #e8edf3;
+    --input-bg: #ffffff;
+    --btn-secondary: #e8edf3;
+    --focus: #2563eb;
+  }
+  :root[data-theme="dark"] {
+    --bg: #0f1419;
+    --card: #1a2129;
+    --text: #e6ebf1;
+    --muted: #9aa6b4;
+    --accent: #3b82f6;
+    --pos: #4ade80;
+    --neg: #f87171;
+    --border: #2e3a47;
+    --danger: #f87171;
+    --chip: #263240;
+    --input-bg: #111820;
+    --btn-secondary: #263240;
+    --focus: #60a5fa;
+  }
+  * { box-sizing: border-box; }
+  html { color-scheme: light; }
+  :root[data-theme="dark"] { color-scheme: dark; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    -webkit-text-size-adjust: 100%;
+  }
+  .wrap {
+    max-width: 560px;
+    margin: 0 auto;
+    padding: 16px 12px 40px;
+  }
+  .header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    margin: 4px 0 12px;
+  }
+  h1 { font-size: 1.5rem; margin: 0; }
+  h2 { font-size: 1.1rem; margin: 0 0 10px; }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 14px;
+    margin-bottom: 14px;
+  }
+  label { display: block; font-size: 0.85rem; color: var(--muted); margin-bottom: 4px; }
+  input {
+    width: 100%;
+    font-size: 16px; /* prevents iOS zoom */
+    padding: 12px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--input-bg);
+    color: var(--text);
+    margin-bottom: 10px;
+  }
+  input:focus { outline: 2px solid var(--focus); outline-offset: -1px; }
+  .row { display: flex; gap: 10px; }
+  .row > div { flex: 1; min-width: 0; }
+  button {
+    font-size: 16px;
+    padding: 12px 14px;
+    border: none;
+    border-radius: 8px;
+    background: var(--accent);
+    color: #fff;
+    font-weight: 600;
+    cursor: pointer;
+    min-height: 44px;
+  }
+  button:active { opacity: 0.85; }
+  button.secondary {
+    background: var(--btn-secondary);
+    color: var(--text);
+  }
+  button.icon {
+    background: var(--btn-secondary);
+    color: var(--text);
+    min-height: 40px;
+    min-width: 40px;
+    padding: 8px 12px;
+    font-size: 18px;
+    line-height: 1;
+  }
+  button.small {
+    padding: 6px 10px;
+    min-height: 32px;
+    font-size: 13px;
+    background: transparent;
+    color: var(--danger);
+    font-weight: 500;
+    border: 1px solid var(--danger);
+  }
+  .full { width: 100%; }
+  .error { color: var(--danger); font-size: 0.9rem; min-height: 1.2em; margin: 0 0 8px; }
+  ul { list-style: none; margin: 0; padding: 0; }
+  li.item {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--border);
+  }
+  li.item:last-child { border-bottom: none; }
+  .item-main { min-width: 0; }
+  .item-title { font-weight: 600; word-break: break-word; }
+  .item-sub { font-size: 0.85rem; color: var(--muted); word-break: break-word; }
+  .amt { font-weight: 700; white-space: nowrap; }
+  .bal-amt { font-weight: 700; white-space: nowrap; text-align: right; }
+  .pos { color: var(--pos); }
+  .neg { color: var(--neg); }
+  .zero { color: var(--muted); }
+  .bal-status { font-size: 0.8rem; color: var(--muted); text-align: right; }
+  .empty { color: var(--muted); font-size: 0.9rem; padding: 6px 0; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+  .chip {
+    background: var(--chip);
+    border-radius: 999px;
+    padding: 4px 10px;
+    font-size: 0.85rem;
+  }
+  .settle li { padding: 8px 0; border-bottom: 1px solid var(--border); font-size: 0.95rem; }
+  .settle li:last-child { border-bottom: none; }
+  .payment-right { display: flex; align-items: center; gap: 8px; }
+  .footer-actions { margin-top: 6px; text-align: right; }
+  .footer-actions button { background: transparent; color: var(--danger); font-weight: 500; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="header">
+    <h1>Trip Split</h1>
+    <button class="icon" id="theme-btn" data-testid="theme" type="button" aria-label="Toggle dark mode" title="Toggle dark mode">🌙</button>
+  </div>
+
+  <!-- Add payment -->
+  <div class="card">
+    <h2>Add a payment</h2>
+    <label for="payer">Who paid?</label>
+    <input id="payer" data-testid="payer" type="text" list="people-list" placeholder="e.g. Sam" autocomplete="off" autocapitalize="words">
+    <datalist id="people-list"></datalist>
+
+    <div class="row">
+      <div>
+        <label for="amount">How much?</label>
+        <input id="amount" data-testid="amount" type="text" inputmode="decimal" placeholder="0.00" autocomplete="off">
+      </div>
+      <div>
+        <label for="what">For what? <span style="opacity:.7">(optional)</span></label>
+        <input id="what" data-testid="what" type="text" placeholder="e.g. Dinner" autocomplete="off">
+      </div>
+    </div>
+
+    <p class="error" id="expense-error"></p>
+    <button class="full" data-testid="add" id="add-btn">Add payment</button>
+  </div>
+
+  <!-- Friends -->
+  <div class="card">
+    <h2>Friends</h2>
+    <div id="chips" class="chips"></div>
+    <div class="row">
+      <div>
+        <input id="friend" type="text" placeholder="Add a friend's name" autocomplete="off" autocapitalize="words" aria-label="Friend name">
+      </div>
+      <div style="flex:0 0 auto">
+        <button class="secondary" id="friend-btn" style="margin-bottom:10px">Add</button>
+      </div>
+    </div>
+    <p class="error" id="friend-error"></p>
+  </div>
+
+  <!-- Balances -->
+  <div class="card">
+    <h2>Who owes what</h2>
+    <ul id="balances"></ul>
+  </div>
+
+  <!-- Settle up -->
+  <div class="card">
+    <h2>Settle up</h2>
+    <ul id="settle" class="settle"></ul>
+  </div>
+
+  <!-- Payments -->
+  <div class="card">
+    <h2>Payments</h2>
+    <ul id="payments"></ul>
+    <div class="footer-actions">
+      <button id="reset-btn">Reset everything</button>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  const STORAGE_KEY = 'tripSplit.v1';
+  const THEME_KEY = 'tripSplit.theme';
+  let people = [];     // names, in first-seen order
+  let expenses = [];   // { payer: string, cents: number, what: string }
+
+  const $ = (id) => document.getElementById(id);
+
+  // ---------- Theme ----------
+  function currentTheme() {
+    return document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
+  }
+  function applyTheme(theme) {
+    document.documentElement.setAttribute('data-theme', theme);
+    const btn = $('theme-btn');
+    const isDark = theme === 'dark';
+    btn.textContent = isDark ? '☀️' : '🌙';
+    btn.setAttribute('aria-pressed', String(isDark));
+    btn.title = isDark ? 'Switch to light mode' : 'Switch to dark mode';
+  }
+  function toggleTheme() {
+    const next = currentTheme() === 'dark' ? 'light' : 'dark';
+    applyTheme(next);
+    try { localStorage.setItem(THEME_KEY, next); } catch (e) { /* ignore */ }
+  }
+
+  // ---------- Persistence ----------
+  function save() {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ people, expenses }));
+    } catch (e) { /* storage unavailable; ignore */ }
+  }
+  function load() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) return;
+      const data = JSON.parse(raw);
+      if (Array.isArray(data.people)) people = data.people.filter(s => typeof s === 'string');
+      if (Array.isArray(data.expenses)) {
+        expenses = data.expenses.filter(e =>
+          e && typeof e.payer === 'string' && Number.isInteger(e.cents) && e.cents > 0);
+      }
+    } catch (e) { /* corrupt data; start fresh */ }
+  }
+
+  // ---------- Helpers ----------
+  // Returns integer cents, or null if invalid.
+  function parseCents(text) {
+    const s = String(text).replace(/[$\s,]/g, '').trim();
+    if (!/^\d+(\.\d{1,2})?$/.test(s)) return null;
+    return Math.round(parseFloat(s) * 100);
+  }
+
+  function formatMoney(cents) {
+    return '$' + (Math.abs(cents) / 100).toFixed(2);
+  }
+
+  // Finds existing person (case-insensitive) or adds them. Returns canonical name or null.
+  function findOrAddPerson(raw) {
+    const name = raw.trim().replace(/\s+/g, ' ');
+    if (!name) return null;
+    const existing = people.find(p => p.toLowerCase() === name.toLowerCase());
+    if (existing) return existing;
+    people.push(name);
+    return name;
+  }
+
+  // Equal split in integer cents; leftover cents go to people in sorted order.
+  function computeBalances() {
+    const balances = {};
+    if (people.length === 0) return balances;
+
+    const paid = {};
+    people.forEach(p => paid[p] = 0);
+    let total = 0;
+    expenses.forEach(e => {
+      if (paid[e.payer] === undefined) paid[e.payer] = 0;
+      paid[e.payer] += e.cents;
+      total += e.cents;
+    });
+
+    const everyone = Object.keys(paid);
+    const n = everyone.length;
+    const base = Math.floor(total / n);
+    const remainder = total - base * n;
+    const sorted = [...everyone].sort((a, b) => a.localeCompare(b));
+    const share = {};
+    sorted.forEach((p, i) => share[p] = base + (i < remainder ? 1 : 0));
+
+    everyone.forEach(p => balances[p] = paid[p] - share[p]);
+    return balances;
+  }
+
+  // Greedy settlement: biggest debtor pays biggest creditor.
+  function computeSettlements(balances) {
+    const debtors = [], creditors = [];
+    Object.keys(balances).forEach(name => {
+      const b = balances[name];
+      if (b < 0) debtors.push({ name, cents: -b });
+      else if (b > 0) creditors.push({ name, cents: b });
+    });
+    debtors.sort((a, b) => b.cents - a.cents);
+    creditors.sort((a, b) => b.cents - a.cents);
+
+    const result = [];
+    let i = 0, j = 0;
+    while (i < debtors.length && j < creditors.length) {
+      const pay = Math.min(debtors[i].cents, creditors[j].cents);
+      result.push({ from: debtors[i].name, to: creditors[j].name, cents: pay });
+      debtors[i].cents -= pay;
+      creditors[j].cents -= pay;
+      if (debtors[i].cents === 0) i++;
+      if (creditors[j].cents === 0) j++;
+    }
+    return result;
+  }
+
+  function el(tag, props = {}, children = []) {
+    const node = document.createElement(tag);
+    Object.entries(props).forEach(([k, v]) => {
+      if (k === 'class') node.className = v;
+      else if (k === 'text') node.textContent = v;
+      else node.setAttribute(k, v);
+    });
+    children.forEach(c => node.appendChild(c));
+    return node;
+  }
+
+  // ---------- Rendering ----------
+  function renderChips() {
+    const box = $('chips');
+    box.innerHTML = '';
+    if (people.length === 0) {
+      box.appendChild(el('span', { class: 'empty', text: 'No one yet. Add a payment or a friend.' }));
+      return;
+    }
+    people.forEach(p => box.appendChild(el('span', { class: 'chip', text: p })));
+  }
+
+  function renderDatalist() {
+    const dl = $('people-list');
+    dl.innerHTML = '';
+    people.forEach(p => dl.appendChild(el('option', { value: p })));
+  }
+
+  function renderBalances() {
+    const list = $('balances');
+    list.innerHTML = '';
+    const balances = computeBalances();
+    const names = Object.keys(balances).sort((a, b) => a.localeCompare(b));
+
+    if (names.length === 0) {
+      list.appendChild(el('li', { class: 'empty', text: 'Add a payment to see balances.' }));
+      return;
+    }
+
+    names.forEach(name => {
+      const cents = balances[name];
+      const cls = cents > 0 ? 'pos' : cents < 0 ? 'neg' : 'zero';
+      let statusText;
+      if (cents > 0) statusText = 'gets back';
+      else if (cents < 0) statusText = 'owes';
+      else statusText = 'settled up';
+
+      const amountText = cents > 0 ? '+' + formatMoney(cents)
+                        : cents < 0 ? '−' + formatMoney(cents)
+                        : formatMoney(0);
+
+      const row = el('li', {
+        class: 'item',
+        'data-testid': 'balance',
+        'data-name': name,
+        'data-amount': String(cents / 100)
+      }, [
+        el('div', { class: 'item-main' }, [
+          el('div', { class: 'item-title', text: name })
+        ]),
+        el('div', {}, [
+          el('div', { class: 'bal-amt ' + cls, text: amountText }),
+          el('div', { class: 'bal-status', text: statusText })
+        ])
+      ]);
+      list.appendChild(row);
+    });
+  }
+
+  function renderSettlements() {
+    const list = $('settle');
+    list.innerHTML = '';
+    const settlements = computeSettlements(computeBalances());
+    if (expenses.length === 0) {
+      list.appendChild(el('li', { class: 'empty', text: 'Nothing to settle yet.' }));
+      return;
+    }
+    if (settlements.length === 0) {
+      list.appendChild(el('li', { class: 'empty', text: 'Everyone is even. 🎉' }));
+      return;
+    }
+    settlements.forEach(s => {
+      list.appendChild(el('li', {
+        text: `${s.from} pays ${s.to} ${formatMoney(s.cents)}`
+      }));
+    });
+  }
+
+  function renderPayments() {
+    const list = $('payments');
+    list.innerHTML = '';
+    if (expenses.length === 0) {
+      list.appendChild(el('li', { class: 'empty', text: 'No payments yet.' }));
+      return;
+    }
+    expenses.forEach((e, idx) => {
+      const title = e.what ? e.what : 'Payment';
+      const removeBtn = el('button', {
+        class: 'small',
+        type: 'button',
+        'data-testid': 'remove',
+        'aria-label': 'Remove payment',
+        text: 'Remove'
+      });
+      removeBtn.addEventListener('click', () => {
+        expenses.splice(idx, 1);
+        save();
+        renderAll();
+      });
+      list.appendChild(el('li', { class: 'item', 'data-testid': 'payment' }, [
+        el('div', { class: 'item-main' }, [
+          el('div', { class: 'item-title', text: title }),
+          el('div', { class: 'item-sub', text: `Paid by ${e.payer}` })
+        ]),
+        el('div', { class: 'payment-right' }, [
+          el('span', { class: 'amt', text: formatMoney(e.cents) }),
+          removeBtn
+        ])
+      ]));
+    });
+  }
+
+  function renderAll() {
+    renderChips();
+    renderDatalist();
+    renderBalances();
+    renderSettlements();
+    renderPayments();
+  }
+
+  // ---------- Actions ----------
+  function addPayment() {
+    const errEl = $('expense-error');
+    errEl.textContent = '';
+
+    const payerRaw = $('payer').value;
+    const cents = parseCents($('amount').value);
+    const what = $('what').value.trim();
+
+    if (!payerRaw.trim()) {
+      errEl.textContent = 'Enter who paid.';
+      $('payer').focus();
+      return;
+    }
+    if (cents === null || cents <= 0) {
+      errEl.textContent = 'Enter a valid amount greater than 0.';
+      $('amount').focus();
+      return;
+    }
+
+    const payer = findOrAddPerson(payerRaw);
+    expenses.push({ payer, cents, what });
+
+    $('amount').value = '';
+    $('what').value = '';
+    $('payer').value = payer; // keep payer for quick repeat entries
+    save();
+    renderAll();
+    $('amount').focus();
+  }
+
+  function addFriend() {
+    const errEl = $('friend-error');
+    errEl.textContent = '';
+    const raw = $('friend').value;
+    if (!raw.trim()) {
+      errEl.textContent = 'Enter a name.';
+      return;
+    }
+    findOrAddPerson(raw);
+    $('friend').value = '';
+    save();
+    renderAll();
+  }
+
+  function resetAll() {
+    if (!confirm('Clear all friends and payments?')) return;
+    people = [];
+    expenses = [];
+    save();
+    $('expense-error').textContent = '';
+    $('friend-error').textContent = '';
+    renderAll();
+  }
+
+  // ---------- Wire up ----------
+  $('theme-btn').addEventListener('click', toggleTheme);
+  $('add-btn').addEventListener('click', addPayment);
+  $('friend-btn').addEventListener('click', addFriend);
+  $('reset-btn').addEventListener('click', resetAll);
+  $('amount').addEventListener('keydown', e => { if (e.key === 'Enter') addPayment(); });
+  $('what').addEventListener('keydown', e => { if (e.key === 'Enter') addPayment(); });
+  $('friend').addEventListener('keydown', e => { if (e.key === 'Enter') addFriend(); });
+
+  applyTheme(currentTheme());
+  load();
+  renderAll();
+})();
+</script>
+</body>
+</html>

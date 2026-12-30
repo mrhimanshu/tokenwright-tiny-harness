@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#e8f4fb">
+<title>Water Tracker</title>
+<script>
+  // Set the theme before the page is drawn, so it doesn't flash the wrong colors.
+  (function () {
+    let theme = null;
+    try { theme = localStorage.getItem("water-tracker-theme"); } catch (e) { /* Use the device setting. */ }
+    if (theme !== "dark" && theme !== "light") {
+      theme = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+    }
+    document.documentElement.dataset.theme = theme;
+  })();
+</script>
+<style>
+  :root {
+    color-scheme: light;
+    --bg: #e8f4fb;
+    --text: #12354a;
+    --surface: #fff;
+    --water: #7cc8f2;
+    --error: #d03030;
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #0d1f2b;
+    --text: #e6f3fa;
+    --surface: #173243;
+    --water: #1c78ad;
+    --error: #ff7b7b;
+  }
+  * { box-sizing: border-box; margin: 0; }
+  body {
+    min-height: 100vh;
+    min-height: 100dvh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 20px;
+    padding: 24px 20px calc(24px + env(safe-area-inset-bottom));
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    text-align: center;
+    background: var(--bg);
+    color: var(--text);
+  }
+  header {
+    width: 100%;
+    max-width: 340px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  h1 { font-size: 1.4rem; }
+  .glass {
+    position: relative;
+    flex-shrink: 0;
+    width: 150px;
+    height: 190px;
+    border: 5px solid var(--text);
+    border-top: 0;
+    border-radius: 8px 8px 30px 30px;
+    overflow: hidden;
+    background: var(--surface);
+  }
+  .water {
+    position: absolute;
+    inset: 0;
+    background: var(--water);
+    transform: translateY(100%);
+    transition: transform .35s ease;
+  }
+  .percent {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 2.2rem;
+    font-weight: 700;
+  }
+  .total { font-size: 1.2rem; }
+  .total #count { font-size: 3.4rem; font-weight: 800; line-height: 1; }
+  .message { min-height: 1.5em; }
+  .buttons { display: flex; align-items: center; gap: 24px; }
+  button {
+    border: 0;
+    border-radius: 50%;
+    font: inherit;
+    font-weight: 600;
+    line-height: 1;
+    cursor: pointer;
+    touch-action: manipulation;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  button:active { transform: scale(.94); }
+  button:focus-visible, input:focus-visible { outline: 4px solid #f0a020; outline-offset: 3px; }
+  #plus { width: 104px; height: 104px; font-size: 3.4rem; background: #0b6fa8; color: #fff; }
+  #minus { width: 68px; height: 68px; font-size: 2.2rem; background: var(--surface); color: var(--text); border: 2px solid var(--text); }
+  #minus.empty { opacity: .4; }
+  #theme {
+    min-height: 44px;
+    padding: 0 16px;
+    border: 2px solid var(--text);
+    border-radius: 22px;
+    background: var(--surface);
+    color: var(--text);
+    font-size: 1rem;
+    white-space: nowrap;
+  }
+  .goal { display: flex; align-items: center; gap: 12px; }
+  #goal {
+    width: 84px;
+    height: 48px;
+    border: 2px solid var(--text);
+    border-radius: 12px;
+    background: var(--surface);
+    color: var(--text);
+    font: inherit;
+    font-size: 1.25rem;
+    font-weight: 600;
+    text-align: center;
+  }
+  #goal[aria-invalid="true"] { border-color: var(--error); }
+  @media (max-height: 640px) {
+    body { gap: 10px; }
+    .glass { height: 110px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .water { transition: none; }
+  }
+</style>
+</head>
+<body>
+  <header>
+    <h1>Water today</h1>
+    <button type="button" id="theme" data-testid="theme">Dark mode</button>
+  </header>
+
+  <div class="glass">
+    <div class="water" id="water"></div>
+    <div class="percent" id="progress" data-testid="progress">0%</div>
+  </div>
+
+  <p class="total"><span id="count" data-testid="count" aria-live="polite">0</span> of <span id="target">8 glasses</span></p>
+  <p class="message" id="message" aria-live="polite"></p>
+
+  <div class="buttons">
+    <button type="button" id="minus" data-testid="minus" aria-label="Remove one glass">&minus;</button>
+    <button type="button" id="plus" data-testid="plus" aria-label="Add one glass">+</button>
+  </div>
+
+  <div class="goal">
+    <label for="goal">Daily goal (glasses)</label>
+    <input type="number" id="goal" data-testid="goal" min="1" max="99" step="1" value="8" inputmode="numeric" autocomplete="off">
+  </div>
+
+<script>
+(function () {
+  const DEFAULT_GOAL = 8;
+  const MAX_GOAL = 99;
+  const KEY = "water-tracker";
+  const GOAL_KEY = "water-tracker-goal";
+  const THEME_KEY = "water-tracker-theme";
+  const $ = id => document.getElementById(id);
+  const root = document.documentElement;
+  const goalInput = $("goal");
+  let state = { date: today(), count: 0 };
+  let goal = DEFAULT_GOAL;
+
+  // Local calendar date, so the count resets at the user's midnight.
+  function today() {
+    const d = new Date();
+    return d.getFullYear() + "-" + (d.getMonth() + 1) + "-" + d.getDate();
+  }
+
+  function validGoal(n) {
+    return Number.isInteger(n) && n >= 1 && n <= MAX_GOAL;
+  }
+
+  function load() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(KEY));
+      if (saved && Number.isInteger(saved.count) && saved.count >= 0) {
+        state = { date: saved.date, count: saved.count };
+      }
+    } catch (e) { /* Storage unavailable: keep the in-memory count. */ }
+    try {
+      const savedGoal = Number(localStorage.getItem(GOAL_KEY));
+      if (validGoal(savedGoal)) goal = savedGoal;
+    } catch (e) { /* Keep the in-memory goal. */ }
+    if (state.date !== today()) state = { date: today(), count: 0 };
+  }
+
+  function save(key, value) {
+    try {
+      localStorage.setItem(key, value);
+    } catch (e) { /* Still works for this session. */ }
+  }
+
+  function applyTheme(theme) {
+    const dark = theme === "dark";
+    root.dataset.theme = theme;
+    // The label names the mode you'll switch to.
+    $("theme").textContent = dark ? "Light mode" : "Dark mode";
+    document.querySelector('meta[name="theme-color"]').content = dark ? "#0d1f2b" : "#e8f4fb";
+  }
+
+  function glasses(n) {
+    return n + (n === 1 ? " glass" : " glasses");
+  }
+
+  function showGoal() {
+    goalInput.value = goal;
+    goalInput.removeAttribute("aria-invalid");
+  }
+
+  function render() {
+    const n = state.count;
+    const percent = Math.min(100, Math.round(n / goal * 100));
+    const left = goal - n;
+    $("count").textContent = n;
+    $("target").textContent = glasses(goal);
+    $("progress").textContent = percent + "%";
+    $("water").style.transform = "translateY(" + (100 - percent) + "%)";
+    $("minus").classList.toggle("empty", n === 0);
+    $("message").textContent = left > 0 ? glasses(left) + " to go" : "Goal reached! 🎉";
+    // Don't overwrite the field while the user is typing in it.
+    if (document.activeElement !== goalInput) showGoal();
+  }
+
+  function refresh() {
+    load();
+    render();
+  }
+
+  function change(amount) {
+    load();
+    state.count = Math.max(0, state.count + amount);
+    save(KEY, JSON.stringify(state));
+    render();
+  }
+
+  $("plus").addEventListener("click", () => change(1));
+  $("minus").addEventListener("click", () => change(-1));
+
+  $("theme").addEventListener("click", () => {
+    const next = root.dataset.theme === "dark" ? "light" : "dark";
+    applyTheme(next);
+    save(THEME_KEY, next);
+  });
+
+  goalInput.addEventListener("input", () => {
+    const n = Number(goalInput.value);
+    if (!validGoal(n)) {
+      goalInput.setAttribute("aria-invalid", "true");
+      return;
+    }
+    goalInput.removeAttribute("aria-invalid");
+    load();
+    goal = n;
+    save(GOAL_KEY, String(goal));
+    render();
+  });
+  // Leaving the field empty or invalid restores the last valid goal.
+  goalInput.addEventListener("change", showGoal);
+  goalInput.addEventListener("blur", showGoal);
+  goalInput.addEventListener("keydown", e => {
+    if (e.key === "Enter") goalInput.blur();
+  });
+
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) refresh();
+  });
+  window.addEventListener("pageshow", refresh);
+  window.addEventListener("storage", e => {
+    if (e.key === THEME_KEY && (e.newValue === "dark" || e.newValue === "light")) {
+      applyTheme(e.newValue);
+    }
+    refresh();
+  });
+  setInterval(refresh, 30000);
+  applyTheme(root.dataset.theme);
+  refresh();
+})();
+</script>
+</body>
+</html>

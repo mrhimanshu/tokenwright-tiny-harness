@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#f5f5f0">
+<title>Shopping List</title>
+<style>
+  * { box-sizing: border-box; }
+
+  body {
+    margin: 0;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    background: #f5f5f0;
+    color: #222;
+    -webkit-text-size-adjust: 100%;
+  }
+
+  main {
+    max-width: 480px;
+    margin: 0 auto;
+    padding: calc(16px + env(safe-area-inset-top)) 16px calc(24px + env(safe-area-inset-bottom));
+  }
+
+  h1 {
+    font-size: 1.6rem;
+    margin: 8px 0 16px;
+  }
+
+  #add-form {
+    display: flex;
+    gap: 8px;
+  }
+
+  #new-item {
+    flex: 1;
+    min-width: 0;
+    height: 52px;
+    padding: 0 14px;
+    font-size: 16px; /* 16px+ prevents iOS zoom on focus */
+    border: 1px solid #bbb;
+    border-radius: 10px;
+    background: #fff;
+    color: inherit;
+  }
+
+  #new-item:focus {
+    outline: none;
+    border-color: #2a7ae4;
+    box-shadow: 0 0 0 3px rgba(42, 122, 228, 0.2);
+  }
+
+  button {
+    font: inherit;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  #add-form button {
+    height: 52px;
+    padding: 0 20px;
+    font-size: 16px;
+    font-weight: 600;
+    color: #fff;
+    background: #2a7ae4;
+    border: none;
+    border-radius: 10px;
+    flex-shrink: 0;
+  }
+
+  #add-form button:active { background: #1f62c0; }
+
+  .status {
+    margin: 16px 2px 8px;
+    font-size: 15px;
+    color: #666;
+  }
+
+  ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    background: #fff;
+    border-radius: 12px;
+    overflow: hidden;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.08);
+  }
+
+  li {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 56px;
+    padding: 8px 8px 8px 14px;
+    border-top: 1px solid #eee;
+  }
+
+  li:first-child { border-top: none; }
+
+  li label {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+    cursor: pointer;
+    font-size: 17px;
+    word-break: break-word;
+  }
+
+  li input[type="checkbox"] {
+    width: 24px;
+    height: 24px;
+    margin: 0;
+    flex-shrink: 0;
+    accent-color: #2a7ae4;
+    cursor: pointer;
+  }
+
+  li.done .item-text {
+    text-decoration: line-through;
+    color: #999;
+  }
+
+  .delete {
+    width: 44px;
+    height: 44px;
+    flex-shrink: 0;
+    font-size: 24px;
+    line-height: 1;
+    color: #b33;
+    background: none;
+    border: none;
+    border-radius: 8px;
+  }
+
+  .delete:active { background: #fbe9e9; }
+
+  .empty {
+    margin: 32px 0;
+    text-align: center;
+    color: #888;
+  }
+</style>
+</head>
+<body>
+<main>
+  <h1>Shopping list</h1>
+
+  <form id="add-form" autocomplete="off">
+    <input type="text" id="new-item" data-testid="new-item"
+           placeholder="Add an item" aria-label="New item" enterkeyhint="done">
+    <button type="submit" data-testid="add">Add</button>
+  </form>
+
+  <p class="status"><span data-testid="left">0 left</span></p>
+
+  <ul id="list"></ul>
+  <p class="empty" id="empty" hidden>Nothing on the list yet.</p>
+</main>
+
+<script>
+(function () {
+  const STORAGE_KEY = 'shopping-list-v1';
+
+  const form = document.getElementById('add-form');
+  const input = document.getElementById('new-item');
+  const list = document.getElementById('list');
+  const empty = document.getElementById('empty');
+  const leftEl = document.querySelector('[data-testid="left"]');
+
+  let items = load();
+
+  function load() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      const parsed = raw ? JSON.parse(raw) : [];
+      if (!Array.isArray(parsed)) return [];
+      return parsed
+        .filter(i => i && typeof i.text === 'string')
+        .map(i => ({
+          id: String(i.id || makeId()),
+          text: i.text,
+          done: Boolean(i.done)
+        }));
+    } catch (e) {
+      return [];
+    }
+  }
+
+  function save() {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
+    } catch (e) {
+      // Storage unavailable or full; app keeps working for this session.
+    }
+  }
+
+  function makeId() {
+    return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  }
+
+  function render() {
+    list.textContent = '';
+
+    items.forEach(item => {
+      const li = document.createElement('li');
+      li.setAttribute('data-testid', 'item');
+      if (item.done) li.classList.add('done');
+
+      const label = document.createElement('label');
+
+      const checkbox = document.createElement('input');
+      checkbox.type = 'checkbox';
+      checkbox.setAttribute('data-testid', 'toggle');
+      checkbox.checked = item.done;
+      checkbox.addEventListener('change', () => {
+        item.done = checkbox.checked;
+        save();
+        render();
+      });
+
+      const text = document.createElement('span');
+      text.className = 'item-text';
+      text.textContent = item.text;
+
+      label.append(checkbox, text);
+
+      const del = document.createElement('button');
+      del.type = 'button';
+      del.className = 'delete';
+      del.setAttribute('data-testid', 'delete');
+      del.setAttribute('aria-label', 'Delete ' + item.text);
+      del.textContent = '×';
+      del.addEventListener('click', () => {
+        items = items.filter(i => i.id !== item.id);
+        save();
+        render();
+      });
+
+      li.append(label, del);
+      list.appendChild(li);
+    });
+
+    const remaining = items.filter(i => !i.done).length;
+    leftEl.textContent = remaining + ' left';
+    empty.hidden = items.length > 0;
+  }
+
+  form.addEventListener('submit', e => {
+    e.preventDefault();
+    const text = input.value.trim();
+    if (!text) {
+      input.focus();
+      return;
+    }
+    items.push({ id: makeId(), text: text, done: false });
+    save();
+    render();
+    input.value = '';
+    input.focus();
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>

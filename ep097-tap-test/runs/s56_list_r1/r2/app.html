@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Shopping list</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f4f5f2; --card: #fff; --text: #1c1e1b; --muted: #666b63;
+    --line: #dfe2dc; --accent: #23743f; --on-accent: #fff; --danger: #b3261e;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #121411; --card: #1d201c; --text: #eceee9; --muted: #a0a69c;
+      --line: #343832; --accent: #6fd08f; --on-accent: #0c2414; --danger: #ffb4ab;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 17px/1.4 system-ui, -apple-system, sans-serif;
+  }
+  main {
+    max-width: 34rem; margin: 0 auto;
+    padding: 20px 16px calc(32px + env(safe-area-inset-bottom));
+  }
+  h1 { margin: 0 0 4px; font-size: 1.6rem; }
+  .summary { margin: 0 0 16px; color: var(--muted); }
+  form { display: flex; gap: 8px; margin-bottom: 16px; }
+  input[type="text"], button { font: inherit; border-radius: 10px; min-height: 48px; }
+  input[type="text"] {
+    flex: 1; min-width: 0; padding: 0 14px;
+    border: 1px solid var(--line); background: var(--card); color: var(--text);
+  }
+  button { border: 0; cursor: pointer; touch-action: manipulation; }
+  .add { padding: 0 20px; background: var(--accent); color: var(--on-accent); font-weight: 600; }
+  ul { list-style: none; margin: 0; padding: 0; }
+  li {
+    display: flex; align-items: center; margin-bottom: 8px;
+    background: var(--card); border: 1px solid var(--line); border-radius: 12px;
+  }
+  label {
+    flex: 1; min-width: 0; display: flex; align-items: center; gap: 14px;
+    padding: 12px 14px; min-height: 56px; cursor: pointer;
+  }
+  input[type="checkbox"] { width: 26px; height: 26px; margin: 0; flex: none; accent-color: var(--accent); }
+  .name { overflow-wrap: anywhere; min-width: 0; }
+  li.done .name { text-decoration: line-through; color: var(--muted); }
+  .delete { flex: none; width: 52px; background: none; color: var(--danger); font-size: 1.6rem; }
+  .clear-done {
+    width: 100%; margin-top: 8px; background: none;
+    border: 1px solid var(--line); color: var(--danger);
+  }
+  .clear-done:disabled { color: var(--muted); opacity: 0.6; cursor: default; }
+  .empty { text-align: center; color: var(--muted); padding: 24px 0; }
+  .warning { color: var(--danger); }
+  [hidden] { display: none; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Shopping list</h1>
+  <p class="summary" aria-live="polite">Items left: <strong data-testid="left" id="left">0</strong></p>
+  <p class="warning" id="warning" role="alert" hidden>This browser isn't letting the list be saved, so changes may be lost when you close the page.</p>
+  <form id="form">
+    <input type="text" id="new-item" data-testid="new-item" placeholder="Add an item" aria-label="New item" autocomplete="off" enterkeyhint="done">
+    <button type="submit" class="add" data-testid="add">Add</button>
+  </form>
+  <ul id="list"></ul>
+  <p class="empty" id="empty">Your list is empty.</p>
+  <button type="button" class="clear-done" id="clear-done" data-testid="clear-done" disabled>Clear ticked items</button>
+</main>
+<script>
+(function () {
+  "use strict";
+  var KEY = "shopping-list-v1";
+  var form = document.getElementById("form");
+  var input = document.getElementById("new-item");
+  var list = document.getElementById("list");
+  var left = document.getElementById("left");
+  var empty = document.getElementById("empty");
+  var warning = document.getElementById("warning");
+  var clearDone = document.getElementById("clear-done");
+  var items = load();
+
+  function load() {
+    try {
+      var data = JSON.parse(localStorage.getItem(KEY) || "[]");
+      if (!Array.isArray(data)) return [];
+      return data.filter(function (i) { return i && typeof i.name === "string"; });
+    } catch (e) {
+      return [];
+    }
+  }
+
+  function save() {
+    try {
+      localStorage.setItem(KEY, JSON.stringify(items));
+      warning.hidden = true;
+    } catch (e) {
+      warning.hidden = false;
+    }
+  }
+
+  function updateSummary() {
+    var remaining = items.filter(function (i) { return !i.done; }).length;
+    left.textContent = remaining;
+    empty.hidden = items.length > 0;
+    clearDone.disabled = remaining === items.length;
+  }
+
+  function createRow(item) {
+    var row = document.createElement("li");
+    row.setAttribute("data-testid", "item");
+    row.className = item.done ? "done" : "";
+
+    var label = document.createElement("label");
+    var box = document.createElement("input");
+    box.type = "checkbox";
+    box.checked = !!item.done;
+    box.setAttribute("data-testid", "toggle");
+    var name = document.createElement("span");
+    name.className = "name";
+    name.textContent = item.name;
+    label.append(box, name);
+
+    var del = document.createElement("button");
+    del.type = "button";
+    del.className = "delete";
+    del.textContent = "×";
+    del.setAttribute("data-testid", "delete");
+    del.setAttribute("aria-label", "Delete " + item.name);
+
+    box.addEventListener("change", function () {
+      item.done = box.checked;
+      row.className = item.done ? "done" : "";
+      save();
+      updateSummary();
+    });
+
+    del.addEventListener("click", function () {
+      items.splice(items.indexOf(item), 1);
+      row.remove();
+      save();
+      updateSummary();
+    });
+
+    row.append(label, del);
+    return row;
+  }
+
+  function render() {
+    list.textContent = "";
+    items.forEach(function (item) { list.appendChild(createRow(item)); });
+    updateSummary();
+  }
+
+  form.addEventListener("submit", function (event) {
+    event.preventDefault();
+    var name = input.value.trim();
+    if (!name) return;
+    var item = { name: name, done: false };
+    items.push(item);
+    list.appendChild(createRow(item));
+    input.value = "";
+    input.focus();
+    save();
+    updateSummary();
+  });
+
+  clearDone.addEventListener("click", function () {
+    items = items.filter(function (i) { return !i.done; });
+    save();
+    render();
+  });
+
+  // Keep two open tabs from overwriting each other.
+  window.addEventListener("storage", function (event) {
+    if (event.key === KEY || event.key === null) {
+      items = load();
+      render();
+    }
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>

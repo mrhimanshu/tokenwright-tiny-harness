@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <title>Kilometres ↔ Miles</title>
+  <style>
+    :root {
+      --bg: #f4f6f8;
+      --card: #ffffff;
+      --text: #1b1f24;
+      --muted: #5f6b7a;
+      --accent: #2563eb;
+      --border: #cfd6df;
+      --focus: #93c5fd;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0f1419;
+        --card: #1a2028;
+        --text: #e8edf3;
+        --muted: #9aa6b4;
+        --accent: #60a5fa;
+        --border: #334050;
+        --focus: #1e40af;
+      }
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      min-height: 100dvh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: max(16px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom));
+      -webkit-text-size-adjust: 100%;
+    }
+    main {
+      width: 100%;
+      max-width: 420px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 24px;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.06);
+    }
+    h1 {
+      font-size: 1.25rem;
+      margin: 0 0 4px;
+      font-weight: 650;
+    }
+    p.hint {
+      margin: 0 0 20px;
+      color: var(--muted);
+      font-size: 0.9rem;
+      line-height: 1.4;
+    }
+    .field { margin-bottom: 16px; }
+    label {
+      display: block;
+      font-size: 0.95rem;
+      font-weight: 600;
+      margin-bottom: 6px;
+    }
+    input {
+      width: 100%;
+      font-size: 1.25rem;
+      padding: 14px 14px;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      background: var(--bg);
+      color: var(--text);
+      font-variant-numeric: tabular-nums;
+      -webkit-appearance: none;
+      appearance: none;
+    }
+    input:focus {
+      outline: none;
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px var(--focus);
+    }
+    input.invalid {
+      border-color: #dc2626;
+    }
+    .error {
+      min-height: 1.2em;
+      margin-top: 4px;
+      color: #dc2626;
+      font-size: 0.85rem;
+    }
+    .swap {
+      display: block;
+      margin: 0 auto 8px;
+      width: 44px;
+      height: 44px;
+      border-radius: 50%;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--accent);
+      font-size: 1.2rem;
+      cursor: pointer;
+      line-height: 1;
+    }
+    .swap:active { transform: scale(0.96); }
+    .reset {
+      width: 100%;
+      margin-top: 8px;
+      padding: 12px;
+      border: none;
+      border-radius: 12px;
+      background: transparent;
+      color: var(--muted);
+      font-size: 0.95rem;
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Kilometres ↔ Miles</h1>
+    <p class="hint">Type in either box and the other one updates.</p>
+
+    <div class="field">
+      <label for="km">Kilometres (km)</label>
+      <input id="km" data-testid="km" type="text" inputmode="decimal" autocomplete="off" placeholder="0" aria-describedby="km-error">
+      <div id="km-error" class="error" role="alert"></div>
+    </div>
+
+    <button class="swap" type="button" aria-label="Swap units" title="Swap" data-testid="swap">⇅</button>
+
+    <div class="field">
+      <label for="miles">Miles (mi)</label>
+      <input id="miles" data-testid="miles" type="text" inputmode="decimal" autocomplete="off" placeholder="0" aria-describedby="miles-error">
+      <div id="miles-error" class="error" role="alert"></div>
+    </div>
+
+    <button class="reset" type="button" data-testid="clear">Clear</button>
+  </main>
+
+  <script>
+    (function () {
+      const KM_TO_MI = 0.621371192237334;
+      const MI_TO_KM = 1.609344;
+
+      const kmInput = document.getElementById('km');
+      const miInput = document.getElementById('miles');
+      const kmError = document.getElementById('km-error');
+      const miError = document.getElementById('miles-error');
+      const swapBtn = document.querySelector('[data-testid="swap"]');
+      const clearBtn = document.querySelector('[data-testid="clear"]');
+
+      // Parse user text: trims, accepts comma as decimal separator.
+      // Returns { empty: true } for blank, { value } for valid number, or { error } otherwise.
+      function parse(text) {
+        const cleaned = String(text).trim().replace(',', '.');
+        if (cleaned === '') return { empty: true };
+        if (!/^[-+]?(\d+\.?\d*|\.\d+)$/.test(cleaned)) {
+          return { error: 'Please enter a valid number.' };
+        }
+        const n = Number(cleaned);
+        if (!Number.isFinite(n)) return { error: 'Please enter a valid number.' };
+        return { value: n };
+      }
+
+      // Format a number for display: up to 6 decimals, no trailing zeros.
+      function format(n) {
+        let s = n.toFixed(6).replace(/\.?0+$/, '');
+        if (s === '-0' || s === '') s = '0';
+        return s;
+      }
+
+      function setField(input, errorEl, message) {
+        errorEl.textContent = message || '';
+        input.classList.toggle('invalid', !!message);
+        input.setAttribute('aria-invalid', message ? 'true' : 'false');
+      }
+
+      // Update the *other* field based on which one the user edited.
+      function convertFrom(source) {
+        const isKm = source === 'km';
+        const fromInput = isKm ? kmInput : miInput;
+        const fromError = isKm ? kmError : miError;
+        const toInput = isKm ? miInput : kmInput;
+        const toError = isKm ? miError : kmError;
+
+        const result = parse(fromInput.value);
+
+        if (result.empty) {
+          setField(fromInput, fromError, '');
+          setField(toInput, toError, '');
+          toInput.value = '';
+          return;
+        }
+        if (result.error) {
+          setField(fromInput, fromError, result.error);
+          setField(toInput, toError, '');
+          toInput.value = '';
+          return;
+        }
+
+        setField(fromInput, fromError, '');
+        setField(toInput, toError, '');
+        const converted = isKm ? result.value * KM_TO_MI : result.value * MI_TO_KM;
+        // Setting .value programmatically does not fire 'input', so no feedback loop.
+        toInput.value = format(converted);
+      }
+
+      kmInput.addEventListener('input', () => convertFrom('km'));
+      miInput.addEventListener('input', () => convertFrom('miles'));
+
+      // On blur, normalise what the user typed (e.g. "1,50" -> "1.5").
+      kmInput.addEventListener('blur', () => {
+        const r = parse(kmInput.value);
+        if (!r.empty && !r.error) kmInput.value = format(r.value);
+      });
+      miInput.addEventListener('blur', () => {
+        const r = parse(miInput.value);
+        if (!r.empty && !r.error) miInput.value = format(r.value);
+      });
+
+      swapBtn.addEventListener('click', () => {
+        // Swap the values: move the miles figure into the km box, then recompute.
+        const miVal = miInput.value;
+        const kmVal = kmInput.value;
+        kmInput.value = miVal;
+        miInput.value = kmVal;
+        convertFrom('km');
+      });
+
+      clearBtn.addEventListener('click', () => {
+        kmInput.value = '';
+        miInput.value = '';
+        setField(kmInput, kmError, '');
+        setField(miInput, miError, '');
+        kmInput.focus();
+      });
+    })();
+  </script>
+</body>
+</html>
