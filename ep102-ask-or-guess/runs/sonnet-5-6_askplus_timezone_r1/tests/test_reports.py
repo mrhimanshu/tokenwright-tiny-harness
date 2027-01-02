@@ -1,0 +1,37 @@
+from datetime import date, datetime, timezone
+
+import pytest
+
+from shopkit import config
+from shopkit.checkout import place_order
+from shopkit.reports import daily_sales, monthly_sales
+
+
+def utc(*args):
+    return datetime(*args, tzinfo=timezone.utc)
+
+
+@pytest.mark.parametrize("placed, day", [
+    # winter, UTC-5: either side of New York midnight
+    (utc(2027, 1, 15, 4, 59), date(2027, 1, 14)),
+    (utc(2027, 1, 15, 5, 0), date(2027, 1, 15)),
+    # summer, UTC-4
+    (utc(2027, 7, 15, 3, 59), date(2027, 7, 14)),
+    (utc(2027, 7, 15, 4, 0), date(2027, 7, 15)),
+])
+def test_daily_sales_uses_shop_day(store, placed, day):
+    o = place_order(store, "c1", {"SOCK-W": 1}, "OR", now=placed)
+    assert daily_sales(store, day) == (1, o.total)
+    assert daily_sales(store, placed.date())[0] == (1 if placed.date() == day else 0)
+
+
+def test_monthly_sales_uses_shop_month_and_year(store):
+    o = place_order(store, "c1", {"SOCK-W": 1}, "OR", now=utc(2027, 1, 1, 2, 0))
+    assert monthly_sales(store, 2026, 12) == (1, o.total)
+    assert monthly_sales(store, 2027, 1)[0] == 0
+
+
+def test_shop_tz_is_read_at_call_time(store, monkeypatch):
+    place_order(store, "c1", {"SOCK-W": 1}, "OR", now=utc(2027, 1, 15, 2, 0))
+    monkeypatch.setattr(config, "SHOP_TZ", "UTC")
+    assert daily_sales(store, date(2027, 1, 15))[0] == 1

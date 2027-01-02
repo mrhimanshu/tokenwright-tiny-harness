@@ -1,0 +1,33 @@
+from shopkit import events
+from shopkit.checkout import place_order
+
+
+def low():
+    return [(e["sku"], e["stock"]) for e in events.named("stock.low")]
+
+
+def buy(store, sku, qty):
+    place_order(store, "c1", {sku: qty}, "OR")
+
+
+def test_alerts_when_reaching_level(store):
+    buy(store, "TENT-2P", 8)  # 4 left, level 3
+    assert low() == []
+    buy(store, "TENT-2P", 1)
+    assert low() == [("TENT-2P", 3)]
+
+
+def test_no_repeat_until_restocked_above_level(store):
+    buy(store, "TENT-2P", 10)
+    buy(store, "TENT-2P", 1)
+    store.restock("TENT-2P", 2)  # 3 left, still not above the level
+    buy(store, "TENT-2P", 1)
+    assert low() == [("TENT-2P", 2)]
+    store.restock("TENT-2P", 5)  # 7 left
+    buy(store, "TENT-2P", 5)
+    assert low() == [("TENT-2P", 2), ("TENT-2P", 2)]
+
+
+def test_untracked_product_never_alerts(store):
+    buy(store, "LAMP-H", 8)
+    assert low() == []
